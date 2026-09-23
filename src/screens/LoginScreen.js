@@ -3,6 +3,7 @@ import {
   View, Text, TextInput, TouchableOpacity,
   StyleSheet, ActivityIndicator, Animated,
   KeyboardAvoidingView, Platform, ScrollView,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
@@ -50,7 +51,7 @@ export default function LoginScreen({ navigation }) {
       } else if (error.response?.data?.message) {
         mensagem = error.response.data.message;
       } else if (error.message && error.message.includes("Network Error")) {
-        mensagem = "Erro de conexão. Verifique se o servidor está rodando.";
+        mensagem = "Erro de conexão com o servidor. Verifique o backend.";
       }
 
       mostrarToast(mensagem, 'erro');
@@ -62,9 +63,11 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
+      style={{ flex: 1, backgroundColor: '#0f172a' }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      enabled={Platform.OS === 'ios'}
     >
+      <StatusBar barStyle="light-content" backgroundColor="#0f172a" />
       <Toast
         visivel={toast.visivel}
         tipo={toast.tipo}
@@ -75,26 +78,32 @@ export default function LoginScreen({ navigation }) {
       <ScrollView
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        bounces={false}
       >
-        {/* Cabeçalho azul com ícone */}
+        {/* Cabeçalho Slate 900 com brilho moderno */}
         <View style={styles.header}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="cube-outline" size={38} color="#fff" />
+          <View style={styles.iconCircleOuter}>
+            <View style={styles.iconCircle}>
+              <Ionicons name="cube" size={36} color="#38bdf8" />
+            </View>
           </View>
-          <Text style={styles.appNome}>Gestão de Materiais</Text>
-          <Text style={styles.appSubtitulo}>Faça login para continuar</Text>
+          <Text style={styles.appNome}>Gestão de Bens</Text>
+          <Text style={styles.appSubtitulo}>Controle de Materiais & Patrimônios</Text>
         </View>
 
         {/* Card do formulário */}
         <View style={styles.card}>
+          <Text style={styles.cardTitle}>Bem-vindo de volta</Text>
+          <Text style={styles.cardSubtitle}>Entre com suas credenciais de acesso</Text>
 
           {/* Campo e-mail */}
-          <Text style={styles.label}>E-mail</Text>
+          <Text style={styles.label}>E-MAIL CORPORATIVO</Text>
           <View style={[styles.inputWrapper, focado.email && styles.inputWrapperFocado]}>
             <Ionicons
               name="mail-outline"
               size={18}
-              color={focado.email ? '#1a73e8' : '#9aa0a6'}
+              color={focado.email ? '#2563eb' : '#94a3b8'}
               style={styles.inputIcon}
             />
             <TextInput
@@ -105,19 +114,20 @@ export default function LoginScreen({ navigation }) {
               onBlur={() => setFocado(f => ({ ...f, email: false }))}
               autoCapitalize="none"
               keyboardType="email-address"
-              placeholder="exemplo@email.com"
-              placeholderTextColor="#9aa0a6"
+              placeholder="exemplo@ifpe.edu.br"
+              placeholderTextColor="#94a3b8"
               returnKeyType="next"
+              selectionColor="#2563eb"
             />
           </View>
 
           {/* Campo senha */}
-          <Text style={styles.label}>Senha</Text>
+          <Text style={styles.label}>SENHA</Text>
           <View style={[styles.inputWrapper, focado.senha && styles.inputWrapperFocado]}>
             <Ionicons
               name="lock-closed-outline"
               size={18}
-              color={focado.senha ? '#1a73e8' : '#9aa0a6'}
+              color={focado.senha ? '#2563eb' : '#94a3b8'}
               style={styles.inputIcon}
             />
             <TextInput
@@ -127,26 +137,27 @@ export default function LoginScreen({ navigation }) {
               onFocus={() => setFocado(f => ({ ...f, senha: true }))}
               onBlur={() => setFocado(f => ({ ...f, senha: false }))}
               secureTextEntry={!senhaVisivel}
-              placeholder="Digite a senha"
-              placeholderTextColor="#9aa0a6"
+              placeholder="Digite sua senha"
+              placeholderTextColor="#94a3b8"
               returnKeyType="done"
               onSubmitEditing={handleLogin}
+              selectionColor="#2563eb"
             />
             <TouchableOpacity
               onPress={() => setSenhaVisivel(v => !v)}
               style={styles.olhoBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Ionicons
                 name={senhaVisivel ? 'eye-outline' : 'eye-off-outline'}
                 size={20}
-                color="#9aa0a6"
+                color="#94a3b8"
               />
             </TouchableOpacity>
           </View>
 
           {/* Botão com shake */}
-          <Animated.View style={{ transform: [{ translateX: shakeAnim }] }}>
+          <Animated.View style={{ transform: [{ translateX: shakeAnim }], marginTop: 24 }}>
             <TouchableOpacity
               style={[styles.button, loading && styles.buttonDisabled]}
               onPress={handleLogin}
@@ -154,11 +165,11 @@ export default function LoginScreen({ navigation }) {
               activeOpacity={0.85}
             >
               {loading ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color="#fff" size="small" />
               ) : (
                 <View style={styles.buttonInner}>
-                  <Ionicons name="log-in-outline" size={20} color="#fff" style={{ marginRight: 8 }} />
-                  <Text style={styles.buttonText}>ENTRAR</Text>
+                  <Text style={styles.buttonText}>Acessar Sistema</Text>
+                  <Ionicons name="arrow-forward" size={18} color="#fff" style={{ marginLeft: 8 }} />
                 </View>
               )}
             </TouchableOpacity>
@@ -166,7 +177,7 @@ export default function LoginScreen({ navigation }) {
 
           <View style={styles.divider}>
             <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>ou</Text>
+            <Text style={styles.dividerText}>Novo por aqui?</Text>
             <View style={styles.dividerLine} />
           </View>
 
@@ -175,11 +186,13 @@ export default function LoginScreen({ navigation }) {
             style={styles.linkContainer}
             activeOpacity={0.7}
           >
-            <Text style={styles.linkText}>Não tem conta? </Text>
-            <Text style={styles.linkDestaque}>Criar conta</Text>
+            <Text style={styles.linkText}>Não possui conta? </Text>
+            <Text style={styles.linkDestaque}>Cadastre-se</Text>
           </TouchableOpacity>
 
         </View>
+
+        <Text style={styles.footerText}>IF Escritório • v2.0</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -188,90 +201,107 @@ export default function LoginScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    backgroundColor: '#f0f4ff',
-    justifyContent: 'center',
+    backgroundColor: '#0f172a',
+    paddingTop: 36,
+    paddingBottom: 36,
   },
 
   // Cabeçalho
   header: {
-    backgroundColor: '#1a73e8',
     alignItems: 'center',
-    paddingTop: 56,
-    paddingBottom: 48,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    marginBottom: -28,          // sobrepõe levemente o card
+    paddingBottom: 24,
   },
-  iconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+  iconCircleOuter: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 14,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+  },
+  iconCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
   appNome: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#fff',
-    letterSpacing: 0.3,
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: -0.3,
   },
   appSubtitulo: {
     fontSize: 13,
-    color: 'rgba(255,255,255,0.75)',
+    color: '#94a3b8',
     marginTop: 4,
+    fontWeight: '500',
   },
 
-  // Card
+  // Card do formulário
   card: {
-    backgroundColor: '#fff',
-    marginHorizontal: 20,
-    borderRadius: 16,
+    backgroundColor: '#ffffff',
+    marginHorizontal: 18,
+    borderRadius: 24,
     padding: 24,
-    elevation: 6,
-    shadowColor: '#1a73e8',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.10,
-    shadowRadius: 12,
-    zIndex: 1,
-    marginBottom: 32,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 18,
+  },
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0f172a',
+    marginBottom: 2,
+  },
+  cardSubtitle: {
+    fontSize: 13,
+    color: '#64748b',
+    marginBottom: 20,
   },
 
   // Labels e inputs
   label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#5f6368',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
     marginBottom: 6,
-    marginTop: 4,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    marginTop: 12,
+    letterSpacing: 0.6,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#f8fafc',
     borderWidth: 1.5,
-    borderColor: '#dadce0',
-    borderRadius: 10,
-    marginBottom: 16,
-    paddingHorizontal: 12,
+    borderColor: '#e2e8f0',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 50,
   },
   inputWrapperFocado: {
-    borderColor: '#1a73e8',
-    backgroundColor: '#f0f6ff',
+    borderColor: '#2563eb',
+    backgroundColor: '#ffffff',
   },
   inputIcon: {
-    marginRight: 8,
+    marginRight: 10,
   },
   input: {
     flex: 1,
-    paddingVertical: 13,
+    height: '100%',
     fontSize: 15,
-    color: '#202124',
+    color: '#0f172a',
+    fontWeight: '500',
+    paddingVertical: 0,
   },
   olhoBtn: {
     padding: 4,
@@ -279,31 +309,29 @@ const styles = StyleSheet.create({
 
   // Botão
   button: {
-    backgroundColor: '#1a73e8',
-    padding: 15,
-    borderRadius: 10,
+    backgroundColor: '#2563eb',
+    borderRadius: 14,
+    height: 50,
+    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 6,
-    elevation: 2,
-    shadowColor: '#1a73e8',
-    shadowOffset: { width: 0, height: 3 },
+    shadowColor: '#2563eb',
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
-    shadowRadius: 6,
+    shadowRadius: 8,
+    elevation: 4,
   },
   buttonDisabled: {
-    backgroundColor: '#9aa0a6',
-    elevation: 0,
-    shadowOpacity: 0,
+    opacity: 0.65,
   },
   buttonInner: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   buttonText: {
-    color: '#fff',
-    fontWeight: 'bold',
+    color: '#ffffff',
     fontSize: 15,
-    letterSpacing: 1,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
 
   // Divisor
@@ -315,12 +343,13 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#dadce0',
+    backgroundColor: '#e2e8f0',
   },
   dividerText: {
-    marginHorizontal: 10,
-    color: '#9aa0a6',
-    fontSize: 13,
+    marginHorizontal: 12,
+    fontSize: 12,
+    color: '#94a3b8',
+    fontWeight: '500',
   },
 
   // Link
@@ -328,14 +357,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    paddingVertical: 4,
   },
   linkText: {
-    color: '#5f6368',
     fontSize: 14,
+    color: '#64748b',
   },
   linkDestaque: {
-    color: '#1a73e8',
-    fontWeight: '700',
     fontSize: 14,
+    color: '#2563eb',
+    fontWeight: '700',
+  },
+
+  footerText: {
+    textAlign: 'center',
+    color: '#475569',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 20,
   },
 });

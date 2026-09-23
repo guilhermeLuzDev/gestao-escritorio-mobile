@@ -10,7 +10,8 @@ import {
   ScrollView,
   Modal,
   FlatList,
-  Platform, // <-- IMPORTANTE: Adicionado para diferenciar Web e Mobile
+  Platform,
+  KeyboardAvoidingView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -84,8 +85,8 @@ export default function CadastroMaterialScreen({ route, navigation }) {
     let result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
-      aspect: [4, 3],
-      quality: 0.8,
+      aspect: [16, 9],
+      quality: 0.85,
     });
 
     if (!result.canceled) {
@@ -103,7 +104,7 @@ export default function CadastroMaterialScreen({ route, navigation }) {
       return false;
     }
     if (!localSelecionado) {
-      mostrarToast("Selecione um local.", "aviso");
+      mostrarToast("Selecione um local de armazenamento.", "aviso");
       return false;
     }
     const qtdNum = parseInt(quantidade, 10);
@@ -125,11 +126,8 @@ export default function CadastroMaterialScreen({ route, navigation }) {
       localId: localSelecionado.id,
     };
 
-    // Verifica se a imagem é nova (não estava no banco)
     const isImagemNova = imagemUri && imagemUri !== materialEdicao?.imagem;
 
-    // Preserva a imagem existente no payload de edição
-    // para não sobrescrever com null no backend
     if (modoEdicao && materialEdicao?.imagem && !isImagemNova) {
       payload.imagem = materialEdicao.imagem;
     }
@@ -137,7 +135,6 @@ export default function CadastroMaterialScreen({ route, navigation }) {
     try {
       let materialId;
 
-      // ETAPA 1: Salva os dados de texto
       if (modoEdicao) {
         await api.put(`/material/${materialEdicao.id}`, payload);
         materialId = materialEdicao.id;
@@ -146,18 +143,14 @@ export default function CadastroMaterialScreen({ route, navigation }) {
         materialId = response.data.id;
       }
 
-      // ETAPA 2: Upload da imagem (apenas se for nova)
       if (isImagemNova) {
         const formData = new FormData();
 
-        // --- TRATAMENTO CRUZADO: WEB vs MOBILE ---
         if (Platform.OS === "web") {
-          // Na Web: O navegador precisa converter o link do ficheiro num objeto Blob nativo
           const response = await fetch(imagemUri);
           const blob = await response.blob();
           formData.append("imagem", blob, "imagem_upload.jpg");
         } else {
-          // No Mobile: O React Native usa um objeto com a URI local
           let filename = imagemUri.split("/").pop() || "imagem_upload.jpg";
           let match = /\.(\w+)$/.exec(filename);
           let type = match ? `image/${match[1]}` : `image/jpeg`;
@@ -169,7 +162,6 @@ export default function CadastroMaterialScreen({ route, navigation }) {
           });
         }
 
-        // Faz o upload no back-end
         await api.post(`/material/${materialId}/imagem`, formData, {
           headers: {
             "Content-Type": "multipart/form-data",
@@ -193,33 +185,57 @@ export default function CadastroMaterialScreen({ route, navigation }) {
     }
   };
 
-  const renderModal = (visivel, setVisivel, dados, setSelecionado, titulo) => (
+  const alterarQuantidade = (delta) => {
+    const atual = parseInt(quantidade, 10) || 1;
+    const novo = Math.max(1, atual + delta);
+    setQuantidade(String(novo));
+  };
+
+  const renderModal = (visivel, setVisivel, dados, selecionado, setSelecionado, titulo, iconeNome) => (
     <Modal visible={visivel} animationType="slide" transparent={true}>
-      <View style={styles.modalContainer}>
+      <View style={styles.modalOverlay}>
         <View style={styles.modalContent}>
-          <Text style={styles.modalTitle}>{titulo}</Text>
+          <View style={styles.modalHandle} />
+          
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderIconBox}>
+              <Ionicons name={iconeNome} size={20} color="#2563eb" />
+            </View>
+            <Text style={styles.modalTitle}>{titulo}</Text>
+          </View>
+
           <FlatList
             data={dados}
             keyExtractor={(item) => String(item.id)}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.modalItem}
-                onPress={() => {
-                  setSelecionado(item);
-                  setVisivel(false);
-                }}
-              >
-                <Text style={styles.modalItemText}>
-                  {item.nome || item.descricao}
-                </Text>
-              </TouchableOpacity>
-            )}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item }) => {
+              const isSelected = selecionado?.id === item.id;
+              return (
+                <TouchableOpacity
+                  style={[styles.modalItem, isSelected && styles.modalItemSelected]}
+                  onPress={() => {
+                    setSelecionado(item);
+                    setVisivel(false);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.modalItemText, isSelected && styles.modalItemTextSelected]}>
+                    {item.nome || item.descricao}
+                  </Text>
+                  {isSelected && (
+                    <Ionicons name="checkmark-circle" size={20} color="#2563eb" />
+                  )}
+                </TouchableOpacity>
+              );
+            }}
           />
+
           <TouchableOpacity
             style={styles.modalCloseBtn}
             onPress={() => setVisivel(false)}
+            activeOpacity={0.8}
           >
-            <Text style={styles.modalCloseText}>Cancelar</Text>
+            <Text style={styles.modalCloseText}>Fechar</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -227,103 +243,195 @@ export default function CadastroMaterialScreen({ route, navigation }) {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#f5f5f5" }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: "#f8fafc" }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      enabled={Platform.OS === "ios"}
+    >
       <Toast
         visivel={toast.visivel}
         mensagem={toast.mensagem}
         tipo={toast.tipo}
-        onClose={() => setToast({ ...toast, visivel: false })}
+        onFechar={() => setToast({ ...toast, visivel: false })}
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.label}>Nome do Material</Text>
-        <TextInput
-          style={[styles.input, camposFocados.nome && styles.inputFocused]}
-          value={nome}
-          onChangeText={setNome}
-          placeholder="Ex: Resma de Papel A4"
-          onFocus={() => setCamposFocados({ ...camposFocados, nome: true })}
-          onBlur={() => setCamposFocados({ ...camposFocados, nome: false })}
-        />
+      <ScrollView 
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        {/* Seção Imagem */}
+        <View style={styles.card}>
+          <Text style={styles.cardSectionTitle}>FOTOGRAFIA DO BEM</Text>
+          
+          {imagemPreviewUri ? (
+            <View style={styles.previewContainer}>
+              <Image source={{ uri: imagemPreviewUri }} style={styles.imagePreview} />
+              <View style={styles.previewActions}>
+                <TouchableOpacity 
+                  style={styles.btnAcaoImagem} 
+                  onPress={escolherImagem}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="camera" size={16} color="#ffffff" style={{ marginRight: 6 }} />
+                  <Text style={styles.btnAcaoImagemText}>Trocar Foto</Text>
+                </TouchableOpacity>
 
-        {!modoEdicao && (
-          <>
-            <Text style={styles.label}>Quantidade de Unidades</Text>
-            <TextInput
-              style={[styles.input, camposFocados.quantidade && styles.inputFocused]}
-              value={quantidade}
-              onChangeText={setQuantidade}
-              placeholder="Ex: 4"
-              keyboardType="numeric"
-              onFocus={() => setCamposFocados({ ...camposFocados, quantidade: true })}
-              onBlur={() => setCamposFocados({ ...camposFocados, quantidade: false })}
+                <TouchableOpacity 
+                  style={[styles.btnAcaoImagem, styles.btnRemoverFoto]} 
+                  onPress={() => setImagemUri("")}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="trash-outline" size={16} color="#ef4444" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.imagePickerBtn}
+              onPress={escolherImagem}
+              activeOpacity={0.8}
+            >
+              <View style={styles.cameraIconBox}>
+                <Ionicons name="camera-outline" size={28} color="#2563eb" />
+              </View>
+              <Text style={styles.imagePickerTitle}>Adicionar foto do material</Text>
+              <Text style={styles.imagePickerSub}>PNG, JPG ou JPEG até 5MB</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Seção Informações Básicas */}
+        <View style={styles.card}>
+          <Text style={styles.cardSectionTitle}>IDENTIFICAÇÃO</Text>
+
+          <Text style={styles.label}>NOME DO MATERIAL *</Text>
+          <View style={[styles.inputWrapper, camposFocados.nome && styles.inputWrapperFocado]}>
+            <Ionicons
+              name="cube-outline"
+              size={18}
+              color={camposFocados.nome ? "#2563eb" : "#94a3b8"}
+              style={styles.inputIcon}
             />
-          </>
-        )}
+            <TextInput
+              style={styles.input}
+              value={nome}
+              onChangeText={setNome}
+              placeholder="Ex: Monitor Dell UltraSharp 27"
+              placeholderTextColor="#94a3b8"
+              onFocus={() => setCamposFocados((f) => ({ ...f, nome: true }))}
+              onBlur={() => setCamposFocados((f) => ({ ...f, nome: false }))}
+              selectionColor="#2563eb"
+            />
+          </View>
 
-        <Text style={styles.label}>Imagem do Material</Text>
-        <TouchableOpacity
-          style={styles.imagePickerBtn}
-          onPress={escolherImagem}
-        >
-          <Ionicons name="camera-outline" size={24} color="#1a73e8" />
-          <Text style={styles.imagePickerText}>
-            {imagemUri ? "Trocar Imagem" : "Escolher Imagem"}
-          </Text>
-        </TouchableOpacity>
+          {!modoEdicao && (
+            <>
+              <Text style={styles.label}>QUANTIDADE DE UNIDADES A GERAR *</Text>
+              <View style={styles.stepperContainer}>
+                <TouchableOpacity 
+                  style={styles.stepperBtn} 
+                  onPress={() => alterarQuantidade(-1)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="remove" size={20} color="#2563eb" />
+                </TouchableOpacity>
+                <TextInput
+                  style={styles.stepperInput}
+                  value={quantidade}
+                  onChangeText={setQuantidade}
+                  keyboardType="numeric"
+                  textAlign="center"
+                  selectionColor="#2563eb"
+                />
+                <TouchableOpacity 
+                  style={styles.stepperBtn} 
+                  onPress={() => alterarQuantidade(1)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="add" size={20} color="#2563eb" />
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.helperText}>
+                O sistema gerará um código patrimonial individual (PAT-XXXXXX) para cada unidade.
+              </Text>
+            </>
+          )}
+        </View>
 
-        {imagemPreviewUri ? (
-          <Image
-            source={{ uri: imagemPreviewUri }}
-            style={styles.imagePreview}
-          />
-        ) : null}
+        {/* Seção Classificação e Local */}
+        <View style={styles.card}>
+          <Text style={styles.cardSectionTitle}>CLASSIFICAÇÃO & LOCALIZAÇÃO</Text>
 
-        <Text style={styles.label}>Categoria</Text>
-        <TouchableOpacity
-          style={styles.selectorBtn}
-          onPress={() => setModalCat(true)}
-        >
-          <Text
-            style={
-              categoriaSelecionada
-                ? styles.selectorText
-                : styles.selectorPlaceholder
-            }
+          <Text style={styles.label}>CATEGORIA *</Text>
+          <TouchableOpacity
+            style={styles.selectorBtn}
+            onPress={() => setModalCat(true)}
+            activeOpacity={0.8}
           >
-            {categoriaSelecionada
-              ? categoriaSelecionada.nome
-              : "Selecione uma categoria"}
-          </Text>
-          <Ionicons name="chevron-down" size={20} color="#666" />
-        </TouchableOpacity>
+            <View style={styles.selectorLeft}>
+              <Ionicons name="pricetag-outline" size={18} color="#2563eb" style={{ marginRight: 10 }} />
+              <Text
+                style={
+                  categoriaSelecionada
+                    ? styles.selectorText
+                    : styles.selectorPlaceholder
+                }
+              >
+                {categoriaSelecionada
+                  ? categoriaSelecionada.nome
+                  : "Selecione a categoria"}
+              </Text>
+            </View>
+            <Ionicons name="chevron-down" size={18} color="#94a3b8" />
+          </TouchableOpacity>
 
-        <Text style={styles.label}>Local de Armazenamento</Text>
-        <TouchableOpacity
-          style={styles.selectorBtn}
-          onPress={() => setModalLoc(true)}
-        >
-          <Text
-            style={
-              localSelecionado
-                ? styles.selectorText
-                : styles.selectorPlaceholder
-            }
+          <Text style={styles.label}>LOCAL DE ARMAZENAMENTO *</Text>
+          <TouchableOpacity
+            style={styles.selectorBtn}
+            onPress={() => setModalLoc(true)}
+            activeOpacity={0.8}
           >
-            {localSelecionado ? localSelecionado.nome : "Selecione um local"}
-          </Text>
-          <Ionicons name="chevron-down" size={20} color="#666" />
-        </TouchableOpacity>
+            <View style={styles.selectorLeft}>
+              <Ionicons name="location-outline" size={18} color="#2563eb" style={{ marginRight: 10 }} />
+              <Text
+                style={
+                  localSelecionado
+                    ? styles.selectorText
+                    : styles.selectorPlaceholder
+                }
+              >
+                {localSelecionado
+                  ? localSelecionado.nome
+                  : "Selecione o local de armazenamento"}
+              </Text>
+            </View>
+            <Ionicons name="chevron-down" size={18} color="#94a3b8" />
+          </TouchableOpacity>
+        </View>
 
+        {/* Botão de Salvar */}
         <TouchableOpacity
           style={[styles.saveBtn, loading && styles.saveBtnDisabled]}
           onPress={handleSalvar}
           disabled={loading}
+          activeOpacity={0.85}
         >
           {loading ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Text style={styles.saveBtnText}>Salvar Material</Text>
+            <View style={styles.saveBtnInner}>
+              <Ionicons 
+                name={modoEdicao ? "save-outline" : "checkmark-circle-outline"} 
+                size={20} 
+                color="#ffffff" 
+                style={{ marginRight: 8 }} 
+              />
+              <Text style={styles.saveBtnText}>
+                {modoEdicao ? "Atualizar Material" : "Cadastrar no Inventário"}
+              </Text>
+            </View>
           )}
         </TouchableOpacity>
       </ScrollView>
@@ -332,139 +440,313 @@ export default function CadastroMaterialScreen({ route, navigation }) {
         modalCat,
         setModalCat,
         categorias,
+        categoriaSelecionada,
         setCategoriaSelecionada,
         "Selecione a Categoria",
+        "pricetag",
       )}
       {renderModal(
         modalLoc,
         setModalLoc,
         locais,
+        localSelecionado,
         setLocalSelecionado,
-        "Selecione o Local",
+        "Local de Armazenamento",
+        "location",
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    padding: 20,
+    padding: 16,
     paddingBottom: 40,
   },
-  label: {
-    fontSize: 14,
-    fontWeight: "bold",
-    color: "#333",
-    marginBottom: 8,
-    marginTop: 12,
-  },
-  input: {
-    backgroundColor: "#fff",
+  card: {
+    backgroundColor: "#ffffff",
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 14,
     borderWidth: 1,
-    borderColor: "#ddd",
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
+    borderColor: "#e2e8f0",
+    shadowColor: "#0f172a",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
   },
-  inputFocused: {
-    borderColor: "#1a73e8",
-  },
-  imagePickerBtn: {
-    backgroundColor: "#e8f0fe",
-    borderWidth: 1,
-    borderColor: "#c5d8fa",
-    borderStyle: "dashed",
-    borderRadius: 8,
-    padding: 16,
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
+  cardSectionTitle: {
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: "#2563eb",
+    letterSpacing: 0.8,
     marginBottom: 12,
   },
-  imagePickerText: {
-    marginLeft: 8,
-    color: "#1a73e8",
-    fontSize: 15,
+  label: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#475569",
+    marginBottom: 6,
+    marginTop: 10,
+    letterSpacing: 0.6,
+  },
+  inputWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#f8fafc",
+    borderWidth: 1.5,
+    borderColor: "#e2e8f0",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+  },
+  inputWrapperFocado: {
+    borderColor: "#2563eb",
+    backgroundColor: "#ffffff",
+  },
+  inputIcon: {
+    marginRight: 10,
+  },
+  input: {
+    flex: 1,
+    height: "100%",
+    paddingVertical: 0,
+    fontSize: 14.5,
+    color: "#0f172a",
     fontWeight: "500",
+  },
+
+  // Stepper
+  stepperContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#f8fafc",
+    borderWidth: 1.5,
+    borderColor: "#e2e8f0",
+    borderRadius: 14,
+    height: 48,
+    paddingHorizontal: 6,
+  },
+  stepperBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: "#eff6ff",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  stepperInput: {
+    flex: 1,
+    height: "100%",
+    paddingVertical: 0,
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#0f172a",
+  },
+  helperText: {
+    fontSize: 11.5,
+    color: "#94a3b8",
+    marginTop: 6,
+    lineHeight: 16,
+  },
+
+  // Imagem
+  imagePickerBtn: {
+    backgroundColor: "#f8fafc",
+    borderWidth: 1.5,
+    borderColor: "#cbd5e1",
+    borderStyle: "dashed",
+    borderRadius: 16,
+    paddingVertical: 24,
+    paddingHorizontal: 16,
+    alignItems: "center",
+  },
+  cameraIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: "#eff6ff",
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 8,
+  },
+  imagePickerTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#1e293b",
+  },
+  imagePickerSub: {
+    fontSize: 12,
+    color: "#94a3b8",
+    marginTop: 2,
+  },
+  previewContainer: {
+    borderRadius: 16,
+    overflow: "hidden",
+    position: "relative",
   },
   imagePreview: {
     width: "100%",
-    height: 200,
-    borderRadius: 8,
-    marginBottom: 12,
-    resizeMode: "cover",
+    height: 180,
+    borderRadius: 16,
+    backgroundColor: "#e2e8f0",
   },
+  previewActions: {
+    position: "absolute",
+    bottom: 10,
+    right: 10,
+    flexDirection: "row",
+    gap: 8,
+  },
+  btnAcaoImagem: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(15, 23, 42, 0.75)",
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+  },
+  btnRemoverFoto: {
+    backgroundColor: "#ffffff",
+  },
+  btnAcaoImagemText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+
+  // Seletores
   selectorBtn: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#ddd",
-    borderRadius: 8,
-    padding: 14,
+    backgroundColor: "#f8fafc",
+    borderWidth: 1.5,
+    borderColor: "#e2e8f0",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+  },
+  selectorLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
   },
   selectorText: {
-    fontSize: 16,
-    color: "#333",
+    fontSize: 14.5,
+    color: "#0f172a",
+    fontWeight: "600",
   },
   selectorPlaceholder: {
-    fontSize: 16,
-    color: "#999",
+    fontSize: 14,
+    color: "#94a3b8",
   },
+
+  // Salvar
   saveBtn: {
-    backgroundColor: "#1a73e8",
-    padding: 16,
-    borderRadius: 8,
+    backgroundColor: "#2563eb",
+    height: 52,
+    borderRadius: 16,
+    justifyContent: "center",
     alignItems: "center",
-    marginTop: 24,
+    marginTop: 8,
+    shadowColor: "#2563eb",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 4,
   },
   saveBtnDisabled: {
-    backgroundColor: "#90b4e8",
+    opacity: 0.65,
+  },
+  saveBtnInner: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   saveBtnText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "bold",
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "700",
+    letterSpacing: 0.2,
   },
-  modalContainer: {
+
+  // Modal Bottom Sheet
+  modalOverlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
   },
   modalContent: {
-    backgroundColor: "#fff",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 20,
-    maxHeight: "70%",
+    backgroundColor: "#ffffff",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
+    maxHeight: "75%",
+  },
+  modalHandle: {
+    width: 36,
+    height: 4,
+    backgroundColor: "#cbd5e1",
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 16,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f1f5f9",
+  },
+  modalHeaderIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "#eff6ff",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 10,
   },
   modalTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 16,
-    textAlign: "center",
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0f172a",
   },
   modalItem: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  modalItemSelected: {
+    backgroundColor: "#eff6ff",
   },
   modalItemText: {
-    fontSize: 16,
-    color: "#333",
-    textAlign: "center",
+    fontSize: 14.5,
+    color: "#334155",
+    fontWeight: "500",
+  },
+  modalItemTextSelected: {
+    color: "#2563eb",
+    fontWeight: "700",
   },
   modalCloseBtn: {
-    marginTop: 16,
-    padding: 14,
-    backgroundColor: "#f5f5f5",
-    borderRadius: 8,
+    marginTop: 14,
+    paddingVertical: 12,
+    backgroundColor: "#f1f5f9",
+    borderRadius: 12,
     alignItems: "center",
   },
   modalCloseText: {
-    color: "#ff4444",
-    fontSize: 16,
-    fontWeight: "bold",
+    color: "#475569",
+    fontSize: 14,
+    fontWeight: "700",
   },
 });

@@ -3,21 +3,21 @@ import { Animated, Text, View, StyleSheet, TouchableOpacity } from 'react-native
 import { Ionicons } from '@expo/vector-icons';
 
 const TIPOS = {
-  sucesso: { cor: '#1e7e34', fundo: '#d4edda', borda: '#c3e6cb', icone: 'checkmark-circle' },
-  erro:    { cor: '#721c24', fundo: '#f8d7da', borda: '#f5c6cb', icone: 'alert-circle'     },
-  aviso:   { cor: '#856404', fundo: '#fff3cd', borda: '#ffeeba', icone: 'warning'           },
-  info:    { cor: '#004085', fundo: '#cce5ff', borda: '#b8daff', icone: 'information-circle'},
+  sucesso: { cor: '#065f46', iconeCor: '#10b981', fundo: '#ecfdf5', borda: '#a7f3d0', icone: 'checkmark-circle' },
+  erro:    { cor: '#991b1b', iconeCor: '#ef4444', fundo: '#fef2f2', borda: '#fecaca', icone: 'alert-circle'     },
+  aviso:   { cor: '#92400e', iconeCor: '#f59e0b', fundo: '#fffbeb', borda: '#fde68a', icone: 'warning'          },
+  info:    { cor: '#1e40af', iconeCor: '#3b82f6', fundo: '#eff6ff', borda: '#bfdbfe', icone: 'information-circle'},
 };
 
-export default function Toast({ visivel, tipo = 'info', mensagem, onFechar, duracao = 3500 , offsetTop = 56 }) {
+export default function Toast({ visivel, tipo = 'info', mensagem, onFechar, duracao = 3500 }) {
   const opacidade  = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(-20)).current;
+  const translateY = useRef(new Animated.Value(-24)).current;
 
   useEffect(() => {
     if (visivel) {
       Animated.parallel([
-        Animated.spring(opacidade,    { toValue: 1, useNativeDriver: true, speed: 20 }),
-        Animated.spring(translateY,   { toValue: 0, useNativeDriver: true, speed: 20 }),
+        Animated.spring(opacidade,  { toValue: 1, useNativeDriver: true, tension: 80, friction: 10 }),
+        Animated.spring(translateY, { toValue: 0, useNativeDriver: true, tension: 80, friction: 10 }),
       ]).start();
       const timer = setTimeout(() => fechar(), duracao);
       return () => clearTimeout(timer);
@@ -26,8 +26,8 @@ export default function Toast({ visivel, tipo = 'info', mensagem, onFechar, dura
 
   const fechar = () => {
     Animated.parallel([
-      Animated.timing(opacidade,  { toValue: 0, duration: 250, useNativeDriver: true }),
-      Animated.timing(translateY, { toValue: -20, duration: 250, useNativeDriver: true }),
+      Animated.timing(opacidade,  { toValue: 0, duration: 200, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: -20, duration: 200, useNativeDriver: true }),
     ]).start(() => onFechar && onFechar());
   };
 
@@ -37,12 +37,18 @@ export default function Toast({ visivel, tipo = 'info', mensagem, onFechar, dura
   return (
     <Animated.View style={[styles.container, { opacity: opacidade, transform: [{ translateY }] }]}>
       <View style={[styles.toast, { backgroundColor: estilo.fundo, borderColor: estilo.borda }]}>
-        <Ionicons name={estilo.icone} size={20} color={estilo.cor} style={styles.icone} />
+        <View style={[styles.iconeContainer, { backgroundColor: estilo.iconeCor + '20' }]}>
+          <Ionicons name={estilo.icone} size={18} color={estilo.iconeCor} />
+        </View>
         <Text style={[styles.mensagem, { color: estilo.cor }]} numberOfLines={3}>
           {mensagem}
         </Text>
-        <TouchableOpacity onPress={fechar} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Ionicons name="close" size={18} color={estilo.cor} />
+        <TouchableOpacity 
+          onPress={fechar} 
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={styles.closeBtn}
+        >
+          <Ionicons name="close" size={16} color={estilo.cor} />
         </TouchableOpacity>
       </View>
     </Animated.View>
@@ -52,24 +58,43 @@ export default function Toast({ visivel, tipo = 'info', mensagem, onFechar, dura
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    top: 56,
+    top: 50,
     left: 16,
     right: 16,
     zIndex: 9999,
+    alignItems: 'center',
   },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: 14,
     borderWidth: 1,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 6,
+    shadowRadius: 12,
+    elevation: 8,
+    maxWidth: 500,
+    width: '100%',
   },
-  icone:    { marginRight: 10 },
-  mensagem: { flex: 1, fontSize: 14, fontWeight: '500', lineHeight: 20 },
+  iconeContainer: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  mensagem: { 
+    flex: 1, 
+    fontSize: 13.5, 
+    fontWeight: '600', 
+    lineHeight: 18 
+  },
+  closeBtn: {
+    padding: 4,
+    marginLeft: 6,
+  },
 });

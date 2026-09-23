@@ -9,6 +9,8 @@ import {
   ScrollView,
   FlatList,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../services/api";
@@ -36,6 +38,7 @@ export default function MovimentacaoFormScreen({ route, navigation }) {
   const [loadingUsuarios, setLoadingUsuarios] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [modalUsuarioVisible, setModalUsuarioVisible] = useState(false);
+  const [focoObs, setFocoObs] = useState(false);
 
   const [toast, setToast] = useState({
     visivel: false,
@@ -107,27 +110,24 @@ export default function MovimentacaoFormScreen({ route, navigation }) {
     setLoading(true);
     try {
       if (patrimonios && patrimonios.length > 0) {
-        // Envio em lote
         await Promise.all(
           patrimonios.map((pat) =>
-            api.post("/solicitacao-movimentacao/solicitar", {
+            api.post("/movimentacao", {
               patrimonioId: pat.id,
               localDestinoId: localSelecionado.id,
-              usuarioId: (isAdm ? usuarioSelecionado?.id : usuarioIdAtual) || null,
               observacao: observacao || null,
             })
           )
         );
-        mostrarToast(`${patrimonios.length} solicitações enviadas!`, "sucesso");
+        mostrarToast(`${patrimonios.length} solicitações enviadas com sucesso!`, "sucesso");
       } else {
-        // Envio individual
-        await api.post("/solicitacao-movimentacao/solicitar", {
-          patrimonioId: patrimonio ? patrimonio.id : material.id,
+        const targetPatrimonioId = patrimonio ? patrimonio.id : (material?.patrimonios?.[0]?.id || material.id);
+        await api.post("/movimentacao", {
+          patrimonioId: targetPatrimonioId,
           localDestinoId: localSelecionado.id,
-          usuarioId: (isAdm ? usuarioSelecionado?.id : usuarioIdAtual) || null,
           observacao: observacao || null,
         });
-        mostrarToast(`Solicitação de ${material.nome} enviada!`, "sucesso");
+        mostrarToast(`Transferência solicitada com sucesso!`, "sucesso");
       }
       setTimeout(() => navigation.popToTop(), 1500);
     } catch (error) {
@@ -139,8 +139,65 @@ export default function MovimentacaoFormScreen({ route, navigation }) {
     }
   };
 
+  const renderModal = (visivel, setVisivel, dados, selecionado, setSelecionado, titulo, icone) => (
+    <Modal visible={visivel} transparent animationType="slide">
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalCard}>
+          <View style={styles.modalHandle} />
+          
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderIconBox}>
+              <Ionicons name={icone} size={18} color="#2563eb" />
+            </View>
+            <Text style={styles.modalTitulo}>{titulo}</Text>
+          </View>
+
+          <FlatList
+            data={dados}
+            keyExtractor={(item) => String(item.id)}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item }) => {
+              const isSelected = selecionado?.id === item.id;
+              return (
+                <TouchableOpacity
+                  style={[styles.modalItem, isSelected && styles.modalItemSelected]}
+                  onPress={() => {
+                    setSelecionado(item);
+                    setVisivel(false);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.modalItemText, isSelected && styles.modalItemTextSelected]}>
+                    {item.nome}
+                  </Text>
+                  {isSelected && (
+                    <Ionicons name="checkmark-circle" size={18} color="#2563eb" />
+                  )}
+                </TouchableOpacity>
+              );
+            }}
+            ListEmptyComponent={
+              <Text style={styles.modalVazio}>Nenhum item disponível.</Text>
+            }
+          />
+          <TouchableOpacity
+            style={styles.modalFechar}
+            onPress={() => setVisivel(false)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.modalFecharText}>Fechar</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+
   return (
-    <View style={{ flex: 1 }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: "#f8fafc" }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      enabled={Platform.OS === "ios"}
+    >
       <Toast
         visivel={toast.visivel}
         tipo={toast.tipo}
@@ -148,363 +205,419 @@ export default function MovimentacaoFormScreen({ route, navigation }) {
         onFechar={() => setToast((t) => ({ ...t, visivel: false }))}
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView 
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
         {/* Card do material */}
         <View style={styles.materialCard}>
-          <Text style={styles.materialLabel}>
-            {patrimonios && patrimonios.length > 0 ? "TRANSFERÊNCIA EM LOTE" : "MATERIAL"}
-          </Text>
-          <Text style={styles.materialNome}>
-            {material.nome}
-          </Text>
-          
+          <View style={styles.materialTagRow}>
+            <Ionicons name="cube" size={14} color="#2563eb" style={{ marginRight: 5 }} />
+            <Text style={styles.materialLabel}>
+              {patrimonios && patrimonios.length > 0 ? "TRANSFERÊNCIA EM LOTE" : "PATRIMÔNIO"}
+            </Text>
+          </View>
+
+          <Text style={styles.materialNome}>{material.nome}</Text>
+
           {patrimonios && patrimonios.length > 0 ? (
-            <View style={{ marginTop: 8, gap: 4 }}>
-              <Text style={{ fontSize: 13, color: "#5f6368", fontWeight: "600" }}>Itens selecionados:</Text>
-              <Text style={{ fontSize: 13, color: "#1a73e8", fontWeight: "700" }}>
-                {patrimonios.map(p => p.codigoPatrimonio).join(", ")}
-              </Text>
+            <View style={styles.patrimoniosChipsContainer}>
+              {patrimonios.map((p) => (
+                <View key={p.id} style={styles.patrimonioChip}>
+                  <Ionicons name="barcode-outline" size={12} color="#2563eb" style={{ marginRight: 4 }} />
+                  <Text style={styles.patrimonioChipText}>{p.codigoPatrimonio}</Text>
+                </View>
+              ))}
             </View>
           ) : patrimonio ? (
-            <View style={{ marginTop: 8 }}>
-              <Text style={{ fontSize: 13, color: "#5f6368", fontWeight: "600" }}>Item selecionado:</Text>
-              <Text style={{ fontSize: 13, color: "#1a73e8", fontWeight: "700" }}>
-                {patrimonio.codigoPatrimonio}
-              </Text>
+            <View style={styles.patrimonioChip}>
+              <Ionicons name="barcode-outline" size={12} color="#2563eb" style={{ marginRight: 4 }} />
+              <Text style={styles.patrimonioChipText}>{patrimonio.codigoPatrimonio}</Text>
             </View>
           ) : null}
 
-          <View style={styles.materialInfoRow}>
-            <Ionicons name="location-outline" size={13} color="#5f6368" />
-            <Text style={styles.materialInfo}>
-              Local de origem:{" "}
+          <View style={styles.origemRow}>
+            <Ionicons name="location-outline" size={14} color="#64748b" style={{ marginRight: 6 }} />
+            <Text style={styles.origemText}>
+              Local atual:{" "}
               <Text style={styles.bold}>
-                {patrimonio ? (patrimonio.local?.nome || "Não definido") : 
-                 (patrimonios && patrimonios.length > 0 ? (patrimonios[0].local?.nome || "Não definido") : 
-                 (material.local?.nome || "Não definido"))}
+                {patrimonio
+                  ? patrimonio.local?.nome || "Não definido"
+                  : patrimonios && patrimonios.length > 0
+                  ? patrimonios[0].local?.nome || "Não definido"
+                  : material.local?.nome || "Não definido"}
               </Text>
             </Text>
           </View>
         </View>
 
-        <Text style={styles.label}>Solicitar em nome de *</Text>
+        {/* Card Formulário */}
+        <View style={styles.formCard}>
+          {/* Seletor de Usuário (apenas ADM) */}
+          {isAdm && (
+            <>
+              <Text style={styles.label}>SOLICITANTE RESPONSÁVEL *</Text>
+              {loadingUsuarios ? (
+                <ActivityIndicator color="#2563eb" style={{ marginBottom: 16 }} />
+              ) : (
+                <TouchableOpacity
+                  style={styles.selector}
+                  onPress={() => setModalUsuarioVisible(true)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.selectorLeft}>
+                    <Ionicons name="person-outline" size={18} color="#2563eb" style={{ marginRight: 10 }} />
+                    <Text
+                      style={
+                        usuarioSelecionado
+                          ? styles.selectorText
+                          : styles.selectorPlaceholder
+                      }
+                    >
+                      {usuarioSelecionado
+                        ? usuarioSelecionado.nome
+                        : "Selecionar colaborador..."}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-down" size={18} color="#94a3b8" />
+                </TouchableOpacity>
+              )}
+            </>
+          )}
 
-        {isAdm ? (
-          loadingUsuarios ? (
-            <ActivityIndicator color="#1a73e8" style={{ marginBottom: 16 }} />
+          {/* Seletor de Local Destino */}
+          <Text style={styles.label}>NOVO LOCAL DE DESTINO *</Text>
+          {loadingLocais ? (
+            <ActivityIndicator color="#2563eb" style={{ marginBottom: 16 }} />
           ) : (
             <TouchableOpacity
               style={styles.selector}
-              onPress={() => setModalUsuarioVisible(true)}
+              onPress={() => setModalVisible(true)}
+              activeOpacity={0.8}
             >
-              <Text
-                style={
-                  usuarioSelecionado
-                    ? styles.selectorText
-                    : styles.selectorPlaceholder
-                }
-              >
-                {usuarioSelecionado
-                  ? usuarioSelecionado.nome
-                  : "Selecionar usuário..."}
-              </Text>
-              <Ionicons name="chevron-down" size={18} color="#5f6368" />
+              <View style={styles.selectorLeft}>
+                <Ionicons name="business-outline" size={18} color="#2563eb" style={{ marginRight: 10 }} />
+                <Text
+                  style={
+                    localSelecionado
+                      ? styles.selectorText
+                      : styles.selectorPlaceholder
+                  }
+                >
+                  {localSelecionado ? localSelecionado.nome : "Selecionar destino..."}
+                </Text>
+              </View>
+              <Ionicons name="chevron-down" size={18} color="#94a3b8" />
             </TouchableOpacity>
-          )
-        ) : (
-          <View style={styles.usuarioCard}>
-            <Text style={styles.usuarioCardLabel}>Usuário</Text>
-            <Text style={styles.usuarioCardNome}>{usuario?.nome || "—"}</Text>
-          </View>
-        )}
-
-        {/* Seletor de local destino */}
-        <Text style={styles.label}>Local de Destino *</Text>
-
-        {loadingLocais ? (
-          <ActivityIndicator color="#1a73e8" style={{ marginBottom: 16 }} />
-        ) : (
-          <TouchableOpacity
-            style={styles.selector}
-            onPress={() => setModalVisible(true)}
-          >
-            <Text
-              style={
-                localSelecionado
-                  ? styles.selectorText
-                  : styles.selectorPlaceholder
-              }
-            >
-              {localSelecionado ? localSelecionado.nome : "Selecionar local..."}
-            </Text>
-            <Ionicons name="chevron-down" size={18} color="#5f6368" />
-          </TouchableOpacity>
-        )}
-
-        {/* Observação */}
-        <Text style={styles.label}>Observação (opcional)</Text>
-        <TextInput
-          style={[styles.input, styles.inputMultiline]}
-          value={observacao}
-          onChangeText={setObservacao}
-          placeholder="Ex: Transferência para manutenção"
-          multiline
-          numberOfLines={3}
-        />
-
-        {/* Botão confirmar */}
-        <TouchableOpacity
-          style={[styles.button, loading && styles.buttonDisabled]}
-          onPress={handleSolicitar}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <View style={styles.buttonContent}>
-              <Ionicons name="swap-horizontal-outline" size={18} color="#fff" />
-              <Text style={styles.buttonText}>SOLICITAR TRANSFERÊNCIA</Text>
-            </View>
           )}
-        </TouchableOpacity>
+
+          {/* Observação */}
+          <Text style={styles.label}>JUSTIFICATIVA / OBSERVAÇÃO (OPCIONAL)</Text>
+          <View style={[styles.inputWrapperMultiline, focoObs && styles.inputWrapperFocado]}>
+            <TextInput
+              style={styles.inputMultiline}
+              value={observacao}
+              onChangeText={setObservacao}
+              onFocus={() => setFocoObs(true)}
+              onBlur={() => setFocoObs(false)}
+              placeholder="Ex: Mudança de sala para alocação de nova equipe..."
+              placeholderTextColor="#94a3b8"
+              multiline
+              numberOfLines={3}
+            />
+          </View>
+
+          {/* Botão de Envio */}
+          <TouchableOpacity
+            style={[styles.button, loading && styles.buttonDisabled]}
+            onPress={handleSolicitar}
+            disabled={loading}
+            activeOpacity={0.85}
+          >
+            {loading ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <View style={styles.buttonContent}>
+                <Ionicons name="swap-horizontal" size={19} color="#fff" style={{ marginRight: 8 }} />
+                <Text style={styles.buttonText}>CONFIRMAR TRANSFERÊNCIA</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
       </ScrollView>
 
-      {/* Modal de seleção de local */}
-      <Modal visible={modalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHandle} />
-            <Text style={styles.modalTitulo}>Selecionar Local</Text>
-            <FlatList
-              data={locais}
-              keyExtractor={(item) => String(item.id)}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.modalItem}
-                  onPress={() => {
-                    setLocalSelecionado(item);
-                    setModalVisible(false);
-                  }}
-                >
-                  <Ionicons
-                    name="location-outline"
-                    size={16}
-                    color="#1a73e8"
-                    style={{ marginRight: 10 }}
-                  />
-                  <Text style={styles.modalItemText}>{item.nome}</Text>
-                </TouchableOpacity>
-              )}
-              ListEmptyComponent={
-                <Text style={styles.modalVazio}>Nenhum local disponível.</Text>
-              }
-            />
-            <TouchableOpacity
-              style={styles.modalFechar}
-              onPress={() => setModalVisible(false)}
-            >
-              <Text style={styles.modalFecharText}>Cancelar</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      {renderModal(
+        modalVisible,
+        setModalVisible,
+        locais,
+        localSelecionado,
+        setLocalSelecionado,
+        "Selecionar Local de Destino",
+        "location",
+      )}
 
-      <Modal visible={modalUsuarioVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHandle} />
-            <Text style={styles.modalTitulo}>Selecionar Usuário</Text>
-            <FlatList
-              data={usuarios}
-              keyExtractor={(item) => String(item.id)}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.modalItem}
-                  onPress={() => {
-                    setUsuarioSelecionado(item);
-                    setModalUsuarioVisible(false);
-                  }}
-                >
-                  <Ionicons
-                    name="person-outline"
-                    size={16}
-                    color="#1a73e8"
-                    style={{ marginRight: 10 }}
-                  />
-                  <Text style={styles.modalItemText}>{item.nome}</Text>
-                </TouchableOpacity>
-              )}
-              ListEmptyComponent={
-                <Text style={styles.modalVazio}>
-                  Nenhum usuário disponível.
-                </Text>
-              }
-            />
-            <TouchableOpacity
-              style={styles.modalFechar}
-              onPress={() => setModalUsuarioVisible(false)}
-            >
-              <Text style={styles.modalFecharText}>Cancelar</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    </View>
+      {renderModal(
+        modalUsuarioVisible,
+        setModalUsuarioVisible,
+        usuarios,
+        usuarioSelecionado,
+        setUsuarioSelecionado,
+        "Selecionar Colaborador",
+        "person",
+      )}
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     padding: 16,
-    backgroundColor: "#f4f6f9",
-    flexGrow: 1,
+    paddingBottom: 36,
   },
   materialCard: {
-    backgroundColor: "#e8f0fe",
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 24,
+    backgroundColor: "#ffffff",
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 14,
     borderWidth: 1,
-    borderColor: "#c5d8fa",
+    borderColor: "#e2e8f0",
+    shadowColor: "#0f172a",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  materialTagRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 6,
   },
   materialLabel: {
     fontSize: 11,
-    color: "#1a73e8",
-    fontWeight: "700",
-    letterSpacing: 1,
-    marginBottom: 4,
+    color: "#2563eb",
+    fontWeight: "800",
+    letterSpacing: 0.6,
   },
   materialNome: {
     fontSize: 18,
-    fontWeight: "bold",
-    color: "#202124",
+    fontWeight: "800",
+    color: "#0f172a",
+    marginBottom: 8,
+  },
+  patrimoniosChipsContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
     marginBottom: 10,
   },
-  materialInfoRow: {
+  patrimonioChip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    marginBottom: 3,
-  },
-  materialInfo: { fontSize: 13, color: "#5f6368" },
-  bold: { fontWeight: "600", color: "#202124" },
-  usuarioCard: {
-    backgroundColor: "#fff",
+    backgroundColor: "#eff6ff",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#dadce0",
-    borderRadius: 10,
-    padding: 13,
-    marginBottom: 20,
-  },
-  usuarioCardLabel: {
-    fontSize: 11,
-    color: "#1a73e8",
-    fontWeight: "700",
-    letterSpacing: 1,
-    marginBottom: 4,
-  },
-  usuarioCardNome: { fontSize: 15, color: "#202124", fontWeight: "500" },
-  label: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#5f6368",
+    borderColor: "#bfdbfe",
+    alignSelf: "flex-start",
     marginBottom: 8,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+  },
+  patrimonioChipText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: "#1e40af",
+  },
+  origemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#f1f5f9",
+  },
+  origemText: {
+    fontSize: 13,
+    color: "#64748b",
+  },
+  bold: {
+    fontWeight: "700",
+    color: "#0f172a",
+  },
+
+  formCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    shadowColor: "#0f172a",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#475569",
+    marginBottom: 6,
+    marginTop: 10,
+    letterSpacing: 0.6,
   },
   selector: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#dadce0",
-    borderRadius: 10,
-    padding: 13,
-    marginBottom: 20,
+    backgroundColor: "#f8fafc",
+    borderWidth: 1.5,
+    borderColor: "#e2e8f0",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 1,
+    marginBottom: 10,
   },
-  selectorText: { fontSize: 15, color: "#202124", fontWeight: "500" },
-  selectorPlaceholder: { fontSize: 15, color: "#9aa0a6" },
-  input: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#dadce0",
-    borderRadius: 10,
-    padding: 13,
-    marginBottom: 28,
-    fontSize: 15,
-    color: "#202124",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 1,
+  selectorLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+  },
+  selectorText: {
+    fontSize: 14.5,
+    color: "#0f172a",
+    fontWeight: "600",
+  },
+  selectorPlaceholder: {
+    fontSize: 14,
+    color: "#94a3b8",
+  },
+  inputWrapperMultiline: {
+    backgroundColor: "#f8fafc",
+    borderWidth: 1.5,
+    borderColor: "#e2e8f0",
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 20,
+  },
+  inputWrapperFocado: {
+    borderColor: "#2563eb",
+    backgroundColor: "#ffffff",
   },
   inputMultiline: {
-    height: 88,
+    height: 72,
+    fontSize: 14.5,
+    color: "#0f172a",
     textAlignVertical: "top",
   },
   button: {
-    backgroundColor: "#1a73e8",
-    padding: 15,
-    borderRadius: 10,
+    backgroundColor: "#2563eb",
+    borderRadius: 14,
+    height: 50,
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: "#2563eb",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+    marginTop: 4,
+  },
+  buttonDisabled: {
+    opacity: 0.65,
+  },
+  buttonContent: {
+    flexDirection: "row",
     alignItems: "center",
   },
-  buttonDisabled: { backgroundColor: "#9aa0a6" },
-  buttonContent: { flexDirection: "row", alignItems: "center", gap: 8 },
-  buttonText: { color: "#fff", fontWeight: "bold", fontSize: 15 },
+  buttonText: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
 
   // Modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
     justifyContent: "flex-end",
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
   },
   modalCard: {
-    backgroundColor: "#fff",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 16,
-    paddingBottom: 34,
-    maxHeight: "60%",
+    backgroundColor: "#ffffff",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
+    maxHeight: "75%",
   },
   modalHandle: {
-    width: 40,
+    width: 36,
     height: 4,
-    backgroundColor: "#dadce0",
+    backgroundColor: "#cbd5e1",
     borderRadius: 2,
     alignSelf: "center",
+    marginBottom: 16,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
     marginBottom: 14,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f1f5f9",
+  },
+  modalHeaderIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: "#eff6ff",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 10,
   },
   modalTitulo: {
     fontSize: 16,
-    fontWeight: "700",
-    color: "#202124",
-    marginBottom: 12,
-    textAlign: "center",
+    fontWeight: "800",
+    color: "#0f172a",
   },
   modalItem: {
     flexDirection: "row",
+    justifyContent: "space-between",
     alignItems: "center",
     paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f1f3f4",
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 4,
   },
-  modalItemText: { fontSize: 15, color: "#202124" },
-  modalVazio: { textAlign: "center", color: "#9aa0a6", padding: 20 },
+  modalItemSelected: {
+    backgroundColor: "#eff6ff",
+  },
+  modalItemText: {
+    fontSize: 14.5,
+    color: "#334155",
+    fontWeight: "500",
+  },
+  modalItemTextSelected: {
+    color: "#2563eb",
+    fontWeight: "700",
+  },
+  modalVazio: {
+    textAlign: "center",
+    color: "#94a3b8",
+    paddingVertical: 20,
+    fontSize: 13,
+  },
   modalFechar: {
-    marginTop: 12,
-    padding: 14,
+    marginTop: 14,
+    paddingVertical: 12,
+    backgroundColor: "#f1f5f9",
+    borderRadius: 12,
     alignItems: "center",
-    backgroundColor: "#f8f9fa",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#dadce0",
   },
-  modalFecharText: { color: "#9aa0a6", fontWeight: "600", fontSize: 14 },
+  modalFecharText: {
+    color: "#475569",
+    fontSize: 14,
+    fontWeight: "700",
+  },
 });

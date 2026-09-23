@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity,
-  StyleSheet, ScrollView, ActivityIndicator
+  StyleSheet, ScrollView, ActivityIndicator,
+  KeyboardAvoidingView, Platform, StatusBar,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import api from '../services/api';
 import Toast from '../components/Toast';
 
@@ -11,8 +13,10 @@ export default function CadastroScreen({ navigation }) {
   const [cpf, setCpf] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
+  const [senhaVisivel, setSenhaVisivel] = useState(false);
   const [telefone, setTelefone] = useState('');
   const [loading, setLoading] = useState(false);
+  const [camposFocados, setCamposFocados] = useState({});
 
   const [toast, setToast] = useState({ visivel: false, tipo: 'info', mensagem: '' });
   const mostrarToast = (mensagem, tipo = 'erro') => setToast({ visivel: true, tipo, mensagem });
@@ -54,7 +58,7 @@ export default function CadastroScreen({ navigation }) {
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
-      mostrarToast('Digite um e-mail válido.', 'aviso');
+      mostrarToast('Digite um e-mail corporativo válido.', 'aviso');
       return false;
     }
 
@@ -98,7 +102,7 @@ export default function CadastroScreen({ navigation }) {
         tipo: 'COLABORADOR',
       });
 
-      mostrarToast('Conta criada com sucesso!', 'sucesso');
+      mostrarToast('Conta criada com sucesso! Faça login.', 'sucesso');
       setTimeout(() => navigation.navigate('Login'), 1500);
 
     } catch (error) {
@@ -110,233 +114,369 @@ export default function CadastroScreen({ navigation }) {
     }
   };
 
-  // Força visual nos inputs com erro
-  const [camposFocados, setCamposFocados] = useState({});
+  const forcaSenha = () => {
+    if (!senha) return { nivel: 0, label: '', cor: '#e2e8f0', barra: '0%' };
+    if (senha.length >= 6 && /[A-Z]/.test(senha) && /[0-9]/.test(senha)) {
+      return { nivel: 3, label: '✓ Senha forte', cor: '#10b981', barra: '100%' };
+    }
+    if (senha.length >= 6) {
+      return { nivel: 2, label: '⚠ Adicione maiúscula e número', cor: '#f59e0b', barra: '60%' };
+    }
+    return { nivel: 1, label: '✗ Mínimo 6 caracteres', cor: '#ef4444', barra: '30%' };
+  };
+
+  const infoForca = forcaSenha();
 
   return (
-    <View style={{ flex: 1 }}>
-
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: '#0f172a' }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      enabled={Platform.OS === 'ios'}
+    >
+      <StatusBar barStyle="light-content" backgroundColor="#0f172a" />
       <Toast
         visivel={toast.visivel}
         tipo={toast.tipo}
         mensagem={toast.mensagem}
         onFechar={() => setToast(t => ({ ...t, visivel: false }))}
-        offsetTop={56}
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.card}>
-          <Text style={styles.titulo}>Nova Conta</Text>
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top bar com botão voltar */}
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            style={styles.btnVoltar}
+            onPress={() => navigation.goBack()}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons name="arrow-back" size={22} color="#ffffff" />
+          </TouchableOpacity>
+          <View style={styles.headerInfo}>
+            <Text style={styles.headerTitle}>Criar Conta</Text>
+            <Text style={styles.headerSubtitle}>Cadastro de novo colaborador</Text>
+          </View>
+        </View>
 
-          {/* Dica de senha */}
-          <View style={styles.dicaContainer}>
-            <Text style={styles.dicaText}>
-              A senha deve ter no mínimo 6 caracteres, uma letra maiúscula e um número.
-            </Text>
+        {/* Card do Formulário */}
+        <View style={styles.card}>
+          <Text style={styles.sectionHeader}>DADOS PESSOAIS</Text>
+
+          {/* Nome */}
+          <Text style={styles.label}>NOME COMPLETO *</Text>
+          <View style={[styles.inputWrapper, camposFocados.nome && styles.inputWrapperFocado]}>
+            <Ionicons
+              name="person-outline"
+              size={18}
+              color={camposFocados.nome ? '#2563eb' : '#94a3b8'}
+              style={styles.inputIcon}
+            />
+            <TextInput
+              style={styles.input}
+              value={nome}
+              onChangeText={setNome}
+              onFocus={() => setCamposFocados(f => ({ ...f, nome: true }))}
+              onBlur={() => setCamposFocados(f => ({ ...f, nome: false }))}
+              placeholder="Ex: João da Silva"
+              placeholderTextColor="#94a3b8"
+            />
           </View>
 
-          <Text style={styles.label}>Nome Completo *</Text>
-          <TextInput
-            style={[styles.input, camposFocados.nome && styles.inputFocado]}
-            value={nome}
-            onChangeText={setNome}
-            onFocus={() => setCamposFocados(f => ({ ...f, nome: true }))}
-            onBlur={() => setCamposFocados(f => ({ ...f, nome: false }))}
-            placeholder="Digite o seu nome"
-            placeholderTextColor="#9aa0a6"
-          />
-
+          {/* CPF */}
           <Text style={styles.label}>CPF *</Text>
-          <TextInput
-            style={[styles.input, camposFocados.cpf && styles.inputFocado]}
-            value={cpf}
-            onChangeText={(v) => setCpf(mascaraCPF(v))}
-            onFocus={() => setCamposFocados(f => ({ ...f, cpf: true }))}
-            onBlur={() => setCamposFocados(f => ({ ...f, cpf: false }))}
-            keyboardType="numeric"
-            placeholder="000.000.000-00"
-            placeholderTextColor="#9aa0a6"
-            maxLength={14}
-          />
+          <View style={[styles.inputWrapper, camposFocados.cpf && styles.inputWrapperFocado]}>
+            <Ionicons
+              name="card-outline"
+              size={18}
+              color={camposFocados.cpf ? '#2563eb' : '#94a3b8'}
+              style={styles.inputIcon}
+            />
+            <TextInput
+              style={styles.input}
+              value={cpf}
+              onChangeText={(v) => setCpf(mascaraCPF(v))}
+              onFocus={() => setCamposFocados(f => ({ ...f, cpf: true }))}
+              onBlur={() => setCamposFocados(f => ({ ...f, cpf: false }))}
+              keyboardType="numeric"
+              placeholder="000.000.000-00"
+              placeholderTextColor="#94a3b8"
+              maxLength={14}
+            />
+          </View>
 
-          <Text style={styles.label}>E-mail *</Text>
-          <TextInput
-            style={[styles.input, camposFocados.email && styles.inputFocado]}
-            value={email}
-            onChangeText={setEmail}
-            onFocus={() => setCamposFocados(f => ({ ...f, email: true }))}
-            onBlur={() => setCamposFocados(f => ({ ...f, email: false }))}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            placeholder="exemplo@email.com"
-            placeholderTextColor="#9aa0a6"
-          />
+          {/* Telefone */}
+          <Text style={styles.label}>TELEFONE (WHATSAPP)</Text>
+          <View style={[styles.inputWrapper, camposFocados.telefone && styles.inputWrapperFocado]}>
+            <Ionicons
+              name="call-outline"
+              size={18}
+              color={camposFocados.telefone ? '#2563eb' : '#94a3b8'}
+              style={styles.inputIcon}
+            />
+            <TextInput
+              style={styles.input}
+              value={telefone}
+              onChangeText={(v) => setTelefone(mascaraTelefone(v))}
+              onFocus={() => setCamposFocados(f => ({ ...f, telefone: true }))}
+              onBlur={() => setCamposFocados(f => ({ ...f, telefone: false }))}
+              keyboardType="phone-pad"
+              placeholder="(81) 90000-0000"
+              placeholderTextColor="#94a3b8"
+              maxLength={15}
+            />
+          </View>
 
-          <Text style={styles.label}>Senha *</Text>
-          <TextInput
-            style={[styles.input, camposFocados.senha && styles.inputFocado]}
-            value={senha}
-            onChangeText={setSenha}
-            onFocus={() => setCamposFocados(f => ({ ...f, senha: true }))}
-            onBlur={() => setCamposFocados(f => ({ ...f, senha: false }))}
-            secureTextEntry
-            placeholder="Mínimo 6 caracteres"
-            placeholderTextColor="#9aa0a6"
-          />
+          <Text style={[styles.sectionHeader, { marginTop: 20 }]}>ACESSO AO SISTEMA</Text>
 
-          {/* Indicador de força da senha */}
+          {/* E-mail */}
+          <Text style={styles.label}>E-MAIL *</Text>
+          <View style={[styles.inputWrapper, camposFocados.email && styles.inputWrapperFocado]}>
+            <Ionicons
+              name="mail-outline"
+              size={18}
+              color={camposFocados.email ? '#2563eb' : '#94a3b8'}
+              style={styles.inputIcon}
+            />
+            <TextInput
+              style={styles.input}
+              value={email}
+              onChangeText={setEmail}
+              onFocus={() => setCamposFocados(f => ({ ...f, email: true }))}
+              onBlur={() => setCamposFocados(f => ({ ...f, email: false }))}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              placeholder="exemplo@ifpe.edu.br"
+              placeholderTextColor="#94a3b8"
+            />
+          </View>
+
+          {/* Senha */}
+          <Text style={styles.label}>SENHA *</Text>
+          <View style={[styles.inputWrapper, camposFocados.senha && styles.inputWrapperFocado]}>
+            <Ionicons
+              name="lock-closed-outline"
+              size={18}
+              color={camposFocados.senha ? '#2563eb' : '#94a3b8'}
+              style={styles.inputIcon}
+            />
+            <TextInput
+              style={styles.input}
+              value={senha}
+              onChangeText={setSenha}
+              onFocus={() => setCamposFocados(f => ({ ...f, senha: true }))}
+              onBlur={() => setCamposFocados(f => ({ ...f, senha: false }))}
+              secureTextEntry={!senhaVisivel}
+              placeholder="Mínimo 6 dígitos"
+              placeholderTextColor="#94a3b8"
+            />
+            <TouchableOpacity
+              onPress={() => setSenhaVisivel(v => !v)}
+              style={styles.olhoBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons
+                name={senhaVisivel ? 'eye-outline' : 'eye-off-outline'}
+                size={20}
+                color="#94a3b8"
+              />
+            </TouchableOpacity>
+          </View>
+
+          {/* Indicador de força de senha */}
           {senha.length > 0 && (
-            <View style={styles.forca}>
-              <View style={[
-                styles.forcaBarra,
-                senha.length >= 6 && /[A-Z]/.test(senha) && /[0-9]/.test(senha)
-                  ? styles.forcaForte
-                  : senha.length >= 6
-                    ? styles.forcaMedia
-                    : styles.forcaFraca
-              ]} />
-              <Text style={styles.forcaTexto}>
-                {senha.length >= 6 && /[A-Z]/.test(senha) && /[0-9]/.test(senha)
-                  ? '✓ Senha forte'
-                  : senha.length >= 6
-                    ? '⚠ Adicione maiúscula e número'
-                    : '✗ Senha muito curta'}
+            <View style={styles.forcaContainer}>
+              <View style={styles.barraFundo}>
+                <View style={[styles.barraPreenchida, { width: infoForca.barra, backgroundColor: infoForca.cor }]} />
+              </View>
+              <Text style={[styles.forcaTexto, { color: infoForca.cor }]}>
+                {infoForca.label}
               </Text>
             </View>
           )}
 
-          <Text style={styles.label}>Telefone</Text>
-          <TextInput
-            style={[styles.input, camposFocados.telefone && styles.inputFocado]}
-            value={telefone}
-            onChangeText={(v) => setTelefone(mascaraTelefone(v))}
-            onFocus={() => setCamposFocados(f => ({ ...f, telefone: true }))}
-            onBlur={() => setCamposFocados(f => ({ ...f, telefone: false }))}
-            keyboardType="phone-pad"
-            placeholder="(81) 90000-0000"
-            placeholderTextColor="#9aa0a6"
-            maxLength={15}
-          />
-
+          {/* Botão de Cadastro */}
           <TouchableOpacity
             style={[styles.button, loading && styles.buttonDisabled]}
             onPress={handleCadastro}
             disabled={loading}
+            activeOpacity={0.85}
           >
-            {loading
-              ? <ActivityIndicator color="#FFF" />
-              : <Text style={styles.buttonText}>CRIAR CONTA</Text>
-            }
+            {loading ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <View style={styles.buttonInner}>
+                <Text style={styles.buttonText}>Finalizar Cadastro</Text>
+                <Ionicons name="checkmark-circle-outline" size={19} color="#fff" style={{ marginLeft: 8 }} />
+              </View>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={() => navigation.goBack()}
+            onPress={() => navigation.navigate('Login')}
             style={styles.linkContainer}
+            activeOpacity={0.7}
           >
-            <Text style={styles.linkText}>Já tem conta? Voltar ao Login</Text>
+            <Text style={styles.linkText}>Já possui uma conta? </Text>
+            <Text style={styles.linkDestaque}>Acessar</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#0f172a',
+    paddingBottom: 32,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 48,
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+  },
+  btnVoltar: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     justifyContent: 'center',
-    padding: 20,
+    alignItems: 'center',
+    marginRight: 14,
+  },
+  headerInfo: {
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: -0.3,
+  },
+  headerSubtitle: {
+    fontSize: 13,
+    color: '#94a3b8',
+    marginTop: 2,
+    fontWeight: '500',
   },
   card: {
-    backgroundColor: '#fff',
-    padding: 24,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#dadce0',
-    elevation: 2,
+    backgroundColor: '#ffffff',
+    marginHorizontal: 16,
+    borderRadius: 24,
+    padding: 22,
+    elevation: 8,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 18,
   },
-  titulo: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#202124',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  dicaContainer: {
-    backgroundColor: '#e8f0fe',
-    borderRadius: 6,
-    padding: 10,
-    marginBottom: 20,
-    borderLeftWidth: 3,
-    borderLeftColor: '#1a73e8',
-  },
-  dicaText: {
+  sectionHeader: {
     fontSize: 12,
-    color: '#1a73e8',
-    lineHeight: 18,
+    fontWeight: '800',
+    color: '#2563eb',
+    letterSpacing: 0.8,
+    marginBottom: 8,
   },
   label: {
-    fontSize: 14,
-    fontWeight: '500',
-    marginBottom: 8,
-    color: '#5f6368',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 6,
+    marginTop: 10,
+    letterSpacing: 0.6,
+  },
+  inputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+  },
+  inputWrapperFocado: {
+    borderColor: '#2563eb',
+    backgroundColor: '#ffffff',
+  },
+  inputIcon: {
+    marginRight: 10,
   },
   input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#dadce0',
-    borderRadius: 4,
-    padding: 12,
-    marginBottom: 16,
-    fontSize: 16,
-    color: '#202124',
+    flex: 1,
+    height: '100%',
+    fontSize: 14.5,
+    color: '#0f172a',
+    fontWeight: '500',
+    paddingVertical: 0,
   },
-  inputFocado: {
-    borderColor: '#1a73e8',
-    borderWidth: 1.5,
+  olhoBtn: {
+    padding: 4,
   },
-  // Indicador de força da senha
-  forca: {
-    marginTop: -10,
-    marginBottom: 16,
-    gap: 4,
-  },
-  forcaBarra: {
-    height: 3,
-    borderRadius: 2,
-    width: '100%',
-  },
-  forcaFraca:  { backgroundColor: '#d93025', width: '33%' },
-  forcaMedia:  { backgroundColor: '#f9ab00', width: '66%' },
-  forcaForte:  { backgroundColor: '#1e8e3e', width: '100%' },
-  forcaTexto: {
-    fontSize: 11,
-    color: '#5f6368',
-  },
-  button: {
-    backgroundColor: '#1a73e8',
-    padding: 14,
-    borderRadius: 4,
-    alignItems: 'center',
+  forcaContainer: {
     marginTop: 8,
   },
-  buttonDisabled: { backgroundColor: '#9aa0a6' },
-  buttonText: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 16,
+  barraFundo: {
+    height: 4,
+    backgroundColor: '#f1f5f9',
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginBottom: 4,
   },
-  linkContainer: {
-    marginTop: 20,
+  barraPreenchida: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  forcaTexto: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  button: {
+    backgroundColor: '#2563eb',
+    borderRadius: 14,
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 24,
+    shadowColor: '#2563eb',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  buttonDisabled: {
+    opacity: 0.65,
+  },
+  buttonInner: {
+    flexDirection: 'row',
     alignItems: 'center',
   },
+  buttonText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+  linkContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 18,
+    paddingVertical: 4,
+  },
   linkText: {
-    color: '#1a73e8',
-    fontWeight: '500',
+    fontSize: 14,
+    color: '#64748b',
+  },
+  linkDestaque: {
+    fontSize: 14,
+    color: '#2563eb',
+    fontWeight: '700',
   },
 });

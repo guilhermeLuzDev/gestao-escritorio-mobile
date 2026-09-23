@@ -17,16 +17,19 @@ import {
   TextInput,
   Modal,
   ScrollView,
+  RefreshControl,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import Toast from "../components/Toast";
+import NotificationBell from "../components/NotificationBell";
 
 export default function HomeScreen({ navigation }) {
   const [materiais, setMateriais] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [busca, setBusca] = useState("");
   const debounceRef = useRef(null);
 
@@ -50,36 +53,32 @@ export default function HomeScreen({ navigation }) {
 
   useLayoutEffect(() => {
     navigation.setOptions({
+      headerTitleAlign: "left",
       headerRight: () => (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            marginRight: 12,
-          }}
-        >
+        <View style={styles.headerRightContainer}>
           {usuario?.role === "ROLE_ADM" && (
             <TouchableOpacity
               onPress={() => navigation.navigate("CadastroMaterial")}
               style={styles.headerBtn}
+              accessibilityLabel="Novo Material"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Ionicons name="add" size={24} color="#fff" />
+              <Ionicons name="add" size={22} color="#ffffff" />
             </TouchableOpacity>
           )}
           <TouchableOpacity
             onPress={() => navigation.navigate("QrCodeScanner")}
             style={styles.headerBtn}
+            accessibilityLabel="Ler QR Code"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="qr-code-outline" size={22} color="#fff" />
+            <Ionicons name="qr-code-outline" size={19} color="#ffffff" />
           </TouchableOpacity>
-          <TouchableOpacity onPress={logout} style={styles.headerBtn}>
-            <Ionicons name="log-out-outline" size={22} color="#fff" />
-          </TouchableOpacity>
+          <NotificationBell />
         </View>
       ),
     });
-  }, [navigation, usuario, logout]);
+  }, [navigation, usuario]);
 
   useEffect(() => {
     carregarFiltros();
@@ -92,8 +91,8 @@ export default function HomeScreen({ navigation }) {
         api.get("/categoria"),
         api.get("/local"),
       ]);
-      setCategorias(resCat.data);
-      setLocais(resLoc.data);
+      setCategorias(resCat.data || []);
+      setLocais(resLoc.data || []);
     } catch (e) {
       console.error("Erro ao carregar filtros:", e);
     }
@@ -113,37 +112,45 @@ export default function HomeScreen({ navigation }) {
           ? await api.post(`/material/filtrar?${query}`)
           : await api.get("/material");
 
-        setMateriais(response.data);
+        setMateriais(response.data || []);
       } catch (error) {
         console.error("Erro na API:", error);
         mostrarToast(
-          "Não foi possível carregar os materiais. Verifique sua conexão.",
-          "erro",
+          "Não foi possível carregar os materiais. Verifique a conexão.",
+          "erro"
         );
       } finally {
         setLoading(false);
+        setRefreshing(false);
       }
     },
-    [mostrarToast],
+    [mostrarToast]
   );
 
   useFocusEffect(
     useCallback(() => {
       carregarMateriais(busca, categoriaSelecionada?.id, localSelecionado?.id);
-    }, [
-      busca,
-      categoriaSelecionada?.id,
-      localSelecionado?.id,
-      carregarMateriais,
-    ]),
+    }, [busca, categoriaSelecionada?.id, localSelecionado?.id, carregarMateriais])
   );
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    carregarFiltros();
+    carregarMateriais(busca, categoriaSelecionada?.id, localSelecionado?.id);
+  };
 
   const handleBusca = (texto) => {
     setBusca(texto);
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       carregarMateriais(texto, categoriaSelecionada?.id, localSelecionado?.id);
-    }, 500);
+    }, 400);
+  };
+
+  const selecionarCategoriaRapida = (cat) => {
+    const nova = categoriaSelecionada?.id === cat?.id ? null : cat;
+    setCategoriaSelecionada(nova);
+    carregarMateriais(busca, nova?.id, localSelecionado?.id);
   };
 
   const aplicarFiltros = () => {
@@ -159,16 +166,25 @@ export default function HomeScreen({ navigation }) {
     carregarMateriais();
   };
 
-  const filtrosAtivos = categoriaSelecionada || localSelecionado;
+  const filtrosAtivos = !!categoriaSelecionada || !!localSelecionado;
+
+  const formatarValor = (valor) => {
+    if (!valor) return null;
+    return Number(valor).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+  };
 
   const renderItem = ({ item }) => {
     const BASE_URL = api.defaults.baseURL.replace("/api", "");
-
     const uriImagem = item.imagem
       ? item.imagem.startsWith("http")
         ? item.imagem
         : `${BASE_URL}/imagens/${encodeURIComponent(item.imagem)}`
       : null;
+
+    const valorFormatado = formatarValor(item.valor);
 
     return (
       <TouchableOpacity
@@ -176,38 +192,58 @@ export default function HomeScreen({ navigation }) {
         onPress={() =>
           navigation.navigate("DetalhesMaterial", { material: item })
         }
-        activeOpacity={0.82}
+        activeOpacity={0.88}
       >
-        {uriImagem ? (
-          <Image
-            source={{ uri: uriImagem }}
-            style={styles.imagem}
-            resizeMode="cover"
-          />
-        ) : (
-          <View style={styles.imagemPlaceholder}>
-            <Ionicons name="cube-outline" size={28} color="#c5c8cc" />
-          </View>
-        )}
+        {/* Imagem com badge flutuante */}
+        <View style={styles.imagemContainer}>
+          {uriImagem ? (
+            <Image
+              source={{ uri: uriImagem }}
+              style={styles.imagem}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={styles.imagemPlaceholder}>
+              <Ionicons name="cube-outline" size={36} color="#cbd5e1" />
+            </View>
+          )}
 
+          {/* Badge flutuante de quantidade */}
+          <View style={styles.badgeQtdFlutuante}>
+            <Ionicons name="layers-outline" size={12} color="#ffffff" />
+            <Text style={styles.badgeQtdTexto}>{item.quantidade} un.</Text>
+          </View>
+        </View>
+
+        {/* Conteúdo do Card */}
         <View style={styles.cardContent}>
-          <View style={styles.headerRow}>
-            <Text style={styles.nomeText} numberOfLines={1}>
-              {item.nome}
-            </Text>
+          {/* Categoria e Preço */}
+          <View style={styles.metaRow}>
+            <View style={styles.categoriaPill}>
+              <Text style={styles.categoriaPillTexto}>
+                {item.categoria?.nome || "Geral"}
+              </Text>
+            </View>
+            {valorFormatado && (
+              <Text style={styles.valorTexto}>{valorFormatado}</Text>
+            )}
           </View>
 
-          <Text style={styles.categoriaText}>
-            {item.categoria?.nome || "Sem categoria"}
+          {/* Título */}
+          <Text style={styles.nomeText} numberOfLines={2}>
+            {item.nome}
           </Text>
 
+          {/* Localização e seta */}
           <View style={styles.localRow}>
-            <Ionicons name="location-outline" size={13} color="#8a8f98" />
-            <Text style={styles.localText} numberOfLines={1}>
-              {item.local?.nome || "Local não definido"}
-            </Text>
+            <View style={styles.localInfo}>
+              <Ionicons name="location" size={13} color="#2563eb" />
+              <Text style={styles.localText} numberOfLines={1}>
+                {item.local?.nome || "Local não definido"}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#94a3b8" />
           </View>
-
         </View>
       </TouchableOpacity>
     );
@@ -215,7 +251,7 @@ export default function HomeScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#1a73e8" />
+      <StatusBar barStyle="light-content" backgroundColor="#1e293b" />
 
       <Toast
         visivel={toast.visivel}
@@ -224,196 +260,239 @@ export default function HomeScreen({ navigation }) {
         onFechar={() => setToast((t) => ({ ...t, visivel: false }))}
       />
 
-      <View style={styles.buscaContainer}>
-        <View style={styles.buscaInputWrapper}>
-          <Ionicons
-            name="search-outline"
-            size={16}
-            color="#9aa0a6"
-            style={{ marginRight: 6 }}
-          />
-          <TextInput
-            style={styles.buscaInput}
-            value={busca}
-            onChangeText={handleBusca}
-            placeholder="Buscar material..."
-            placeholderTextColor="#9aa0a6"
-            clearButtonMode="while-editing"
-          />
+      {/* Barra de Busca e Filtro */}
+      <View style={styles.topoContainer}>
+        <View style={styles.buscaRow}>
+          <View style={styles.buscaInputWrapper}>
+            <Ionicons
+              name="search-outline"
+              size={18}
+              color="#64748b"
+              style={{ marginRight: 8 }}
+            />
+            <TextInput
+              style={styles.buscaInput}
+              value={busca}
+              onChangeText={handleBusca}
+              placeholder="Buscar materiais, patrimônios..."
+              placeholderTextColor="#94a3b8"
+              clearButtonMode="while-editing"
+            />
+            {busca.length > 0 && (
+              <TouchableOpacity onPress={() => handleBusca("")}>
+                <Ionicons name="close-circle" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <TouchableOpacity
+            style={[styles.btnFiltro, filtrosAtivos && styles.btnFiltroAtivo]}
+            onPress={() => setModalFiltro(true)}
+            accessibilityLabel="Filtros avançados"
+          >
+            <Ionicons
+              name="options-outline"
+              size={18}
+              color={filtrosAtivos ? "#ffffff" : "#475569"}
+            />
+            {filtrosAtivos && <View style={styles.dotFiltro} />}
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={[styles.btnFiltro, filtrosAtivos && styles.btnFiltroAtivo]}
-          onPress={() => setModalFiltro(true)}
+
+        {/* Chips Horizontais de Categorias */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsScroll}
         >
-          <Ionicons
-            name="options-outline"
-            size={18}
-            color={filtrosAtivos ? "#1a73e8" : "#fff"}
-          />
-          {filtrosAtivos && <View style={styles.filtroPonto} />}
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.chip, !categoriaSelecionada && styles.chipAtivo]}
+            onPress={() => selecionarCategoriaRapida(null)}
+          >
+            <Text
+              style={[
+                styles.chipTexto,
+                !categoriaSelecionada && styles.chipTextoAtivo,
+              ]}
+            >
+              Todos
+            </Text>
+          </TouchableOpacity>
+
+          {categorias.map((cat) => {
+            const isAtivo = categoriaSelecionada?.id === cat.id;
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                style={[styles.chip, isAtivo && styles.chipAtivo]}
+                onPress={() => selecionarCategoriaRapida(cat)}
+              >
+                <Text
+                  style={[styles.chipTexto, isAtivo && styles.chipTextoAtivo]}
+                >
+                  {cat.nome}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
+      {/* Indicador de Filtro Ativo */}
       {filtrosAtivos && (
-        <View style={styles.tagsContainer}>
-          {categoriaSelecionada && (
-            <TouchableOpacity
-              style={styles.tag}
-              onPress={() => {
-                setCategoriaSelecionada(null);
-                carregarMateriais(busca, null, localSelecionado?.id);
-              }}
-            >
-              <Text style={styles.tagText}>{categoriaSelecionada.nome}</Text>
-              <Ionicons
-                name="close"
-                size={12}
-                color="#1a73e8"
-                style={{ marginLeft: 4 }}
-              />
-            </TouchableOpacity>
-          )}
-          {localSelecionado && (
-            <TouchableOpacity
-              style={styles.tag}
-              onPress={() => {
-                setLocalSelecionado(null);
-                carregarMateriais(busca, categoriaSelecionada?.id, null);
-              }}
-            >
-              <Text style={styles.tagText}>{localSelecionado.nome}</Text>
-              <Ionicons
-                name="close"
-                size={12}
-                color="#1a73e8"
-                style={{ marginLeft: 4 }}
-              />
-            </TouchableOpacity>
-          )}
+        <View style={styles.bannerFiltroAtivo}>
+          <Text style={styles.bannerFiltroTexto}>
+            Filtros ativos:{" "}
+            {[categoriaSelecionada?.nome, localSelecionado?.nome]
+              .filter(Boolean)
+              .join(" • ")}
+          </Text>
+          <TouchableOpacity onPress={limparFiltros}>
+            <Text style={styles.bannerLimparTexto}>Limpar</Text>
+          </TouchableOpacity>
         </View>
       )}
 
-      {loading ? (
+      {/* Lista de Materiais */}
+      {loading && !refreshing ? (
         <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#1a73e8" />
-          <Text style={styles.loadingText}>Carregando materiais...</Text>
+          <ActivityIndicator size="large" color="#2563eb" />
+          <Text style={styles.loadingText}>Carregando inventário...</Text>
         </View>
       ) : (
         <FlatList
           data={materiais}
           keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}
-          onRefresh={() =>
-            carregarMateriais(
-              busca,
-              categoriaSelecionada?.id,
-              localSelecionado?.id,
-            )
+          contentContainerStyle={styles.lista}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={["#2563eb"]}
+            />
           }
-          refreshing={loading}
+          ListHeaderComponent={
+            materiais.length > 0 ? (
+              <View style={styles.headerLista}>
+                <Text style={styles.totalItensTexto}>
+                  {materiais.length}{" "}
+                  {materiais.length === 1
+                    ? "material encontrado"
+                    : "materiais encontrados"}
+                </Text>
+              </View>
+            ) : null
+          }
           ListEmptyComponent={
-            <View style={styles.centerContainer}>
-              <Ionicons name="cube-outline" size={48} color="#dadce0" />
+            <View style={styles.vazioContainer}>
+              <View style={styles.vazioIconeCircle}>
+                <Ionicons name="cube-outline" size={44} color="#94a3b8" />
+              </View>
               <Text style={styles.vazioTitulo}>Nenhum material encontrado</Text>
-              <Text style={styles.vazioSubtitulo}>
-                Tente ajustar os filtros ou a busca.
+              <Text style={styles.vazioSub}>
+                {busca || filtrosAtivos
+                  ? "Tente ajustar os termos de pesquisa ou remover os filtros."
+                  : "Nenhum item cadastrado no sistema ainda."}
               </Text>
+              {(busca || filtrosAtivos) && (
+                <TouchableOpacity
+                  style={styles.btnLimparVazio}
+                  onPress={limparFiltros}
+                >
+                  <Text style={styles.btnLimparVazioTexto}>Limpar busca</Text>
+                </TouchableOpacity>
+              )}
             </View>
           }
-          contentContainerStyle={styles.listContent}
         />
       )}
 
+      {/* Modal de Filtros Avançados */}
       <Modal visible={modalFiltro} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHandle} />
-            <Text style={styles.modalTitulo}>Filtrar Materiais</Text>
-
-            <Text style={styles.filtroLabel}>Categoria</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.chipScroll}
-            >
-              {categorias.map((cat) => (
-                <TouchableOpacity
-                  key={cat.id}
-                  style={[
-                    styles.chip,
-                    categoriaSelecionada?.id === cat.id && styles.chipAtivo,
-                  ]}
-                  onPress={() =>
-                    setCategoriaSelecionada(
-                      categoriaSelecionada?.id === cat.id ? null : cat,
-                    )
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      categoriaSelecionada?.id === cat.id &&
-                        styles.chipTextoAtivo,
-                    ]}
-                  >
-                    {cat.nome}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            <Text style={styles.filtroLabel}>Local</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.chipScroll}
-            >
-              {locais.map((loc) => (
-                <TouchableOpacity
-                  key={loc.id}
-                  style={[
-                    styles.chip,
-                    localSelecionado?.id === loc.id && styles.chipAtivo,
-                  ]}
-                  onPress={() =>
-                    setLocalSelecionado(
-                      localSelecionado?.id === loc.id ? null : loc,
-                    )
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      localSelecionado?.id === loc.id && styles.chipTextoAtivo,
-                    ]}
-                  >
-                    {loc.nome}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            <View style={styles.modalBotoes}>
-              <TouchableOpacity
-                style={styles.btnLimpar}
-                onPress={limparFiltros}
-              >
-                <Text style={styles.btnLimparText}>Limpar tudo</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.btnAplicar}
-                onPress={aplicarFiltros}
-              >
-                <Text style={styles.btnAplicarText}>Aplicar</Text>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitulo}>Filtros de Inventário</Text>
+              <TouchableOpacity onPress={() => setModalFiltro(false)}>
+                <Ionicons name="close" size={24} color="#64748b" />
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              style={styles.modalFechar}
-              onPress={() => setModalFiltro(false)}
-            >
-              <Text style={styles.modalFecharText}>Cancelar</Text>
-            </TouchableOpacity>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Filtro por Categoria */}
+              <Text style={styles.modalSecaoTitulo}>Categoria</Text>
+              <View style={styles.modalChipsContainer}>
+                {categorias.map((cat) => {
+                  const sel = categoriaSelecionada?.id === cat.id;
+                  return (
+                    <TouchableOpacity
+                      key={cat.id}
+                      style={[
+                        styles.modalChip,
+                        sel && styles.modalChipSelecionado,
+                      ]}
+                      onPress={() =>
+                        setCategoriaSelecionada(sel ? null : cat)
+                      }
+                    >
+                      <Text
+                        style={[
+                          styles.modalChipTexto,
+                          sel && styles.modalChipTextoSelecionado,
+                        ]}
+                      >
+                        {cat.nome}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Filtro por Local */}
+              <Text style={styles.modalSecaoTitulo}>Local de Armazenamento</Text>
+              <View style={styles.modalChipsContainer}>
+                {locais.map((loc) => {
+                  const sel = localSelecionado?.id === loc.id;
+                  return (
+                    <TouchableOpacity
+                      key={loc.id}
+                      style={[
+                        styles.modalChip,
+                        sel && styles.modalChipSelecionado,
+                      ]}
+                      onPress={() => setLocalSelecionado(sel ? null : loc)}
+                    >
+                      <Text
+                        style={[
+                          styles.modalChipTexto,
+                          sel && styles.modalChipTextoSelecionado,
+                        ]}
+                      >
+                        {loc.nome}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            {/* Ações do Modal */}
+            <View style={styles.modalAcoes}>
+              <TouchableOpacity
+                style={styles.modalBtnLimpar}
+                onPress={limparFiltros}
+              >
+                <Text style={styles.modalBtnLimparTexto}>Redefinir</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalBtnAplicar}
+                onPress={aplicarFiltros}
+              >
+                <Text style={styles.modalBtnAplicarTexto}>Aplicar Filtros</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -422,233 +501,286 @@ export default function HomeScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f4f6f9" },
-  headerBtn: { padding: 6 },
-
-  buscaContainer: {
-    backgroundColor: "#1a73e8",
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-    paddingTop: 8,
+  container: { flex: 1, backgroundColor: "#f8fafc" },
+  headerRightContainer: {
     flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginRight: 10,
+  },
+  headerBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.15)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  headerRightContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginRight: 6,
+    gap: 6,
+  },
+  headerBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  topoContainer: {
+    backgroundColor: "#ffffff",
+    borderBottomWidth: 1,
+    borderBottomColor: "#e2e8f0",
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  buscaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
     gap: 10,
   },
   buscaInputWrapper: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#fff",
-    borderRadius: 10,
-    paddingHorizontal: 10,
+    backgroundColor: "#f1f5f9",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 44,
   },
   buscaInput: {
     flex: 1,
-    paddingVertical: 9,
-    fontSize: 15,
-    color: "#202124",
+    fontSize: 14,
+    color: "#0f172a",
+    height: "100%",
   },
   btnFiltro: {
-    backgroundColor: "rgba(255,255,255,0.2)",
-    borderRadius: 10,
-    width: 42,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.35)",
-  },
-  btnFiltroAtivo: { backgroundColor: "#fff" },
-  filtroPonto: {
-    position: "absolute",
-    top: 7,
-    right: 7,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: "#ea4335",
-  },
-
-  tagsContainer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 8,
-    backgroundColor: "#e8f0fe",
-  },
-  tag: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#fff",
-    borderRadius: 20,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: "#1a73e8",
-  },
-  tagText: { color: "#1a73e8", fontSize: 12, fontWeight: "600" },
-
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingTop: 60,
-    paddingHorizontal: 32,
-  },
-  loadingText: { marginTop: 12, color: "#5f6368", fontSize: 14 },
-  vazioTitulo: {
-    marginTop: 16,
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#5f6368",
-    textAlign: "center",
-  },
-  vazioSubtitulo: {
-    marginTop: 6,
-    fontSize: 13,
-    color: "#9aa0a6",
-    textAlign: "center",
-  },
-  listContent: { padding: 16, paddingBottom: 32 },
-
-  card: {
-    backgroundColor: "#fff",
+    width: 44,
+    height: 44,
     borderRadius: 12,
-    marginBottom: 14,
-    flexDirection: "row",
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  imagem: { width: 96, backgroundColor: "#f1f3f4" },
-  imagemPlaceholder: {
-    width: 96,
-    backgroundColor: "#f4f6f9",
+    backgroundColor: "#f1f5f9",
     justifyContent: "center",
     alignItems: "center",
-    borderRightWidth: 1,
-    borderRightColor: "#f1f3f4",
+    position: "relative",
   },
-  cardContent: { flex: 1, padding: 13 },
-  headerRow: {
+  btnFiltroAtivo: {
+    backgroundColor: "#2563eb",
+  },
+  dotFiltro: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#ef4444",
+    borderWidth: 1.5,
+    borderColor: "#ffffff",
+  },
+  chipsScroll: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 4,
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "#f1f5f9",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  chipAtivo: {
+    backgroundColor: "#2563eb",
+    borderColor: "#2563eb",
+  },
+  chipTexto: {
+    fontSize: 13,
+    color: "#475569",
+    fontWeight: "600",
+  },
+  chipTextoAtivo: {
+    color: "#ffffff",
+    fontWeight: "700",
+  },
+  bannerFiltroAtivo: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 3,
+    alignItems: "center",
+    backgroundColor: "#eff6ff",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#bfdbfe",
   },
-  nomeText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#202124",
-    flex: 1,
-    marginRight: 6,
+  bannerFiltroTexto: { fontSize: 12, color: "#1d4ed8", fontWeight: "500", flex: 1 },
+  bannerLimparTexto: { fontSize: 12, color: "#2563eb", fontWeight: "700", marginLeft: 8 },
+  lista: { padding: 16, paddingBottom: 32 },
+  headerLista: { marginBottom: 12 },
+  totalItensTexto: { fontSize: 13, fontWeight: "600", color: "#64748b" },
+  centerContainer: { flex: 1, justifyContent: "center", alignItems: "center", gap: 12 },
+  loadingText: { fontSize: 14, color: "#64748b", fontWeight: "500" },
+  card: {
+    backgroundColor: "#ffffff",
+    borderRadius: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    overflow: "hidden",
+    shadowColor: "#0f172a",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  categoriaText: {
-    fontSize: 11,
-    color: "#1a73e8",
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-    marginBottom: 7,
+  imagemContainer: {
+    width: "100%",
+    height: 155,
+    backgroundColor: "#f1f5f9",
+    position: "relative",
   },
-  localRow: {
+  imagem: { width: "100%", height: "100%" },
+  imagemPlaceholder: {
+    width: "100%",
+    height: "100%",
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#f8fafc",
+  },
+  badgeQtdFlutuante: {
+    position: "absolute",
+    top: 10,
+    right: 10,
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
+    gap: 4,
+    backgroundColor: "rgba(15, 23, 42, 0.75)",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  badgeQtdTexto: { color: "#ffffff", fontSize: 11, fontWeight: "700" },
+  cardContent: { padding: 14 },
+  metaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 6,
+  },
+  categoriaPill: {
+    backgroundColor: "#eff6ff",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  categoriaPillTexto: { fontSize: 11, fontWeight: "700", color: "#2563eb" },
+  valorTexto: { fontSize: 13, fontWeight: "700", color: "#059669" },
+  nomeText: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#0f172a",
+    lineHeight: 22,
     marginBottom: 10,
   },
-  localText: { fontSize: 12, color: "#8a8f98", flex: 1 },
-  footerRow: {
+  localRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     borderTopWidth: 1,
-    borderTopColor: "#f1f3f4",
-    paddingTop: 9,
-    marginTop: "auto",
+    borderTopColor: "#f1f5f9",
+    paddingTop: 10,
   },
-  btnTransferir: {
-    flexDirection: "row",
+  localInfo: { flexDirection: "row", alignItems: "center", gap: 5, flex: 1 },
+  localText: { fontSize: 12, color: "#64748b", fontWeight: "500", flex: 1 },
+  vazioContainer: { alignItems: "center", marginTop: 60, paddingHorizontal: 32 },
+  vazioIconeCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: "#f1f5f9",
+    justifyContent: "center",
     alignItems: "center",
-    gap: 5,
-    backgroundColor: "#e8f0fe",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#c5d8fa",
+    marginBottom: 16,
   },
-  btnTransferirText: { color: "#1a73e8", fontSize: 12, fontWeight: "700" },
-
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
+  vazioTitulo: { fontSize: 17, fontWeight: "700", color: "#1e293b", marginBottom: 6 },
+  vazioSub: { fontSize: 13, color: "#94a3b8", textAlign: "center", lineHeight: 18 },
+  btnLimparVazio: {
+    marginTop: 18,
+    backgroundColor: "#eff6ff",
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
+  btnLimparVazioTexto: { color: "#2563eb", fontWeight: "700", fontSize: 14 },
+  // Modal
+  modalOverlay: { flex: 1, backgroundColor: "rgba(15, 23, 42, 0.5)", justifyContent: "flex-end" },
   modalCard: {
-    backgroundColor: "#fff",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    backgroundColor: "#ffffff",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     padding: 20,
-    paddingBottom: 34,
+    paddingBottom: 36,
+    maxHeight: "80%",
   },
   modalHandle: {
-    width: 40,
+    width: 36,
     height: 4,
-    backgroundColor: "#dadce0",
+    backgroundColor: "#cbd5e1",
     borderRadius: 2,
     alignSelf: "center",
     marginBottom: 16,
   },
-  modalTitulo: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#202124",
-    marginBottom: 18,
-    textAlign: "center",
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
   },
-  filtroLabel: {
-    fontSize: 11,
+  modalTitulo: { fontSize: 18, fontWeight: "700", color: "#0f172a" },
+  modalSecaoTitulo: {
+    fontSize: 13,
     fontWeight: "700",
-    color: "#9aa0a6",
+    color: "#475569",
+    marginTop: 14,
     marginBottom: 10,
     textTransform: "uppercase",
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
   },
-  chipScroll: { marginBottom: 18 },
-  chip: {
-    borderWidth: 1,
-    borderColor: "#e0e0e0",
-    borderRadius: 20,
+  modalChipsContainer: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  modalChip: {
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    marginRight: 8,
-    backgroundColor: "#f8f9fa",
-  },
-  chipAtivo: { backgroundColor: "#1a73e8", borderColor: "#1a73e8" },
-  chipText: { fontSize: 13, color: "#5f6368", fontWeight: "500" },
-  chipTextoAtivo: { color: "#fff", fontWeight: "700" },
-  modalBotoes: { flexDirection: "row", gap: 12, marginBottom: 10 },
-  btnLimpar: {
-    flex: 1,
-    padding: 13,
-    borderRadius: 10,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "#f1f5f9",
     borderWidth: 1,
-    borderColor: "#e0e0e0",
-    alignItems: "center",
-    backgroundColor: "#f8f9fa",
+    borderColor: "#e2e8f0",
   },
-  btnLimparText: { color: "#5f6368", fontWeight: "600", fontSize: 14 },
-  btnAplicar: {
+  modalChipSelecionado: {
+    backgroundColor: "#eff6ff",
+    borderColor: "#2563eb",
+  },
+  modalChipTexto: { fontSize: 13, color: "#475569", fontWeight: "500" },
+  modalChipTextoSelecionado: { color: "#2563eb", fontWeight: "700" },
+  modalAcoes: { flexDirection: "row", gap: 12, marginTop: 24 },
+  modalBtnLimpar: {
     flex: 1,
-    padding: 13,
-    borderRadius: 10,
-    backgroundColor: "#1a73e8",
+    paddingVertical: 14,
     alignItems: "center",
+    backgroundColor: "#f1f5f9",
+    borderRadius: 12,
   },
-  btnAplicarText: { color: "#fff", fontWeight: "700", fontSize: 14 },
-  modalFechar: { padding: 12, alignItems: "center" },
-  modalFecharText: { color: "#9aa0a6", fontWeight: "600", fontSize: 14 },
+  modalBtnLimparTexto: { color: "#475569", fontWeight: "600", fontSize: 15 },
+  modalBtnAplicar: {
+    flex: 1.5,
+    paddingVertical: 14,
+    alignItems: "center",
+    backgroundColor: "#2563eb",
+    borderRadius: 12,
+  },
+  modalBtnAplicarTexto: { color: "#ffffff", fontWeight: "700", fontSize: 15 },
 });

@@ -17,15 +17,18 @@ import DetalhesMaterialScreen from "./src/screens/DetalhesMaterialScreen";
 import CadastroMaterialScreen from "./src/screens/CadastroMaterialScreen";
 import SolicitacoesPendentesScreen from "./src/screens/SolicitacoesPendentesScreen";
 import QrCodeScannerScreen from "./src/screens/QrCodeScannerScreen";
+import NotificacoesScreen from "./src/screens/NotificacoesScreen";
+import ManutencaoFormScreen from "./src/screens/ManutencaoFormScreen";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 const headerPadrao = {
-  headerStyle: { backgroundColor: "#1a73e8" },
+  headerStyle: { backgroundColor: "#1e293b" },
   headerTintColor: "#ffffff",
   headerTitleAlign: "center",
-  headerTitleStyle: { fontWeight: "bold" },
+  headerTitleStyle: { fontWeight: "700", fontSize: 17 },
+  headerShadowVisible: false,
 };
 
 function SolicitacoesStack() {
@@ -34,7 +37,7 @@ function SolicitacoesStack() {
       <Stack.Screen
         name="SolicitacoesPendentes"
         component={SolicitacoesPendentesScreen}
-        options={{ ...headerPadrao, title: "Solicitações Pendentes" }}
+        options={{ ...headerPadrao, title: "Central de Solicitações" }}
       />
     </Stack.Navigator>
   );
@@ -49,18 +52,17 @@ function BotaoNovoMaterial({ navigation }) {
   return (
     <TouchableOpacity
       onPress={() => navigation.navigate("CadastroMaterial")}
-      style={{ marginRight: 12 }}
+      style={{
+        marginRight: 10,
+        backgroundColor: "rgba(255, 255, 255, 0.15)",
+        width: 34,
+        height: 34,
+        borderRadius: 10,
+        justifyContent: "center",
+        alignItems: "center",
+      }}
     >
-      <Text
-        style={{
-          color: "#fff",
-          fontSize: 28,
-          fontWeight: "300",
-          lineHeight: 30,
-        }}
-      >
-        +
-      </Text>
+      <Ionicons name="add" size={22} color="#ffffff" />
     </TouchableOpacity>
   );
 }
@@ -73,9 +75,10 @@ function MateriaisStack() {
         component={HomeScreen}
         options={({ navigation }) => ({
           ...headerPadrao,
-          title: "Materiais",
+          title: "Inventário de Bens",
+          headerTitleAlign: "left",
+          headerTitleStyle: { fontWeight: "800", fontSize: 19, color: "#ffffff" },
           headerBackVisible: false,
-          headerRight: () => <BotaoNovoMaterial navigation={navigation} />,
         })}
       />
       <Stack.Screen
@@ -91,7 +94,7 @@ function MateriaisStack() {
       <Stack.Screen
         name="DetalhesMaterial"
         component={DetalhesMaterialScreen}
-        options={{ ...headerPadrao, title: "Detalhes" }}
+        options={{ ...headerPadrao, title: "Detalhes do Material" }}
       />
       <Stack.Screen
         name="CadastroMaterial"
@@ -101,7 +104,17 @@ function MateriaisStack() {
       <Stack.Screen
         name="QrCodeScanner"
         component={QrCodeScannerScreen}
-        options={{ ...headerPadrao, title: "Ler QR Code" }}
+        options={{ ...headerPadrao, title: "Leitor de QR Code" }}
+      />
+      <Stack.Screen
+        name="Notificacoes"
+        component={NotificacoesScreen}
+        options={{ ...headerPadrao, title: "Notificações" }}
+      />
+      <Stack.Screen
+        name="ManutencaoForm"
+        component={ManutencaoFormScreen}
+        options={{ ...headerPadrao, title: "Solicitar Manutenção" }}
       />
     </Stack.Navigator>
   );
@@ -132,25 +145,38 @@ function PerfilStack() {
   );
 }
 
+const tabScreenOptions = ({ route }) => ({
+  headerShown: false,
+  tabBarActiveTintColor: "#2563eb",
+  tabBarInactiveTintColor: "#64748b",
+  tabBarStyle: {
+    backgroundColor: "#ffffff",
+    borderTopColor: "#e2e8f0",
+    borderTopWidth: 1,
+    height: 60,
+    paddingBottom: 8,
+    paddingTop: 6,
+  },
+  tabBarLabelStyle: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  tabBarIcon: ({ color, size, focused }) => {
+    const icons = {
+      Materiais: focused ? "cube" : "cube-outline",
+      Movimentações: focused ? "swap-horizontal" : "swap-horizontal-outline",
+      Solicitações: focused ? "time" : "time-outline",
+      Perfil: focused ? "person" : "person-outline",
+    };
+    return (
+      <Ionicons name={icons[route.name] || "ellipse-outline"} size={size} color={color} />
+    );
+  },
+});
+
 function ClienteTabs() {
   return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarActiveTintColor: "#1a73e8",
-        tabBarInactiveTintColor: "#9aa0a6",
-        tabBarStyle: { borderTopColor: "#dadce0" },
-        tabBarIcon: ({ color, size }) => {
-          const icons = {
-            Materiais: "cube-outline",
-            Perfil: "person-outline",
-          };
-          return (
-            <Ionicons name={icons[route.name]} size={size} color={color} />
-          );
-        },
-      })}
-    >
+    <Tab.Navigator screenOptions={tabScreenOptions}>
       <Tab.Screen name="Materiais" component={MateriaisStack} />
       <Tab.Screen name="Perfil" component={PerfilStack} />
     </Tab.Navigator>
@@ -159,25 +185,7 @@ function ClienteTabs() {
 
 function AdminTabs() {
   return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarActiveTintColor: "#1a73e8",
-        tabBarInactiveTintColor: "#9aa0a6",
-        tabBarStyle: { borderTopColor: "#dadce0" },
-        tabBarIcon: ({ color, size }) => {
-          const icons = {
-            Materiais: "cube-outline",
-            Movimentações: "swap-horizontal-outline",
-            Perfil: "person-outline",
-            Solicitações: "time-outline",
-          };
-          return (
-            <Ionicons name={icons[route.name]} size={size} color={color} />
-          );
-        },
-      })}
-    >
+    <Tab.Navigator screenOptions={tabScreenOptions}>
       <Tab.Screen name="Materiais" component={MateriaisStack} />
       <Tab.Screen name="Movimentações" component={MovimentacoesStack} />
       <Tab.Screen name="Solicitações" component={SolicitacoesStack} />
