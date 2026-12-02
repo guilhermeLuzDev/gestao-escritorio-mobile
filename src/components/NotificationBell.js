@@ -4,8 +4,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useIsFocused } from "@react-navigation/native";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { IFPE } from "../theme/theme";
 
-export default function NotificationBell({ color = "#ffffff", size = 21, borderColor = "#1e293b" }) {
+export default function NotificationBell({
+  color = "#FFFFFF",
+  size = 19,
+  borderColor = IFPE.greenDeep,
+}) {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
   const { usuario } = useAuth();
@@ -15,7 +20,10 @@ export default function NotificationBell({ color = "#ffffff", size = 21, borderC
     if (!usuario) return;
     try {
       const response = await api.get("/notificacao/nao-lidas/count");
-      const count = typeof response.data === "number" ? response.data : Number(response.data) || 0;
+      const count =
+        typeof response.data === "number"
+          ? response.data
+          : Number(response.data) || 0;
       setUnreadCount(count);
     } catch {
       // Silencioso em caso de falha de rede temporária
@@ -40,7 +48,7 @@ export default function NotificationBell({ color = "#ffffff", size = 21, borderC
       onPress={() => navigation.navigate("Notificacoes")}
       accessibilityLabel="Notificações"
       accessibilityRole="button"
-      activeOpacity={0.75}
+      activeOpacity={0.78}
     >
       <Ionicons name="notifications-outline" size={size} color={color} />
       {unreadCount > 0 && (
@@ -56,18 +64,22 @@ export default function NotificationBell({ color = "#ffffff", size = 21, borderC
 
 const styles = StyleSheet.create({
   container: {
-    padding: 6,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.22)",
     position: "relative",
     justifyContent: "center",
     alignItems: "center",
-    marginRight: 4,
   },
   badge: {
     position: "absolute",
-    top: 2,
-    right: 2,
-    backgroundColor: "#ef4444",
-    borderRadius: 9,
+    top: -4,
+    right: -4,
+    backgroundColor: IFPE.red,
+    borderRadius: 10,
     minWidth: 18,
     height: 18,
     justifyContent: "center",
@@ -76,8 +88,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   badgeText: {
-    color: "#ffffff",
-    fontSize: 10,
+    color: IFPE.white,
+    fontSize: 9.5,
     fontWeight: "800",
     textAlign: "center",
   },

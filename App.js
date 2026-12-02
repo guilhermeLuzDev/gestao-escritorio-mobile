@@ -1,11 +1,15 @@
 import React from "react";
-import { ActivityIndicator, View, Text, TouchableOpacity } from "react-native";
+import { ActivityIndicator, View, Text, StyleSheet, Platform } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { AuthProvider, useAuth } from "./src/context/AuthContext";
+import IfpeLogo from "./src/components/IfpeLogo";
+import { IFPE } from "./src/theme/theme";
 
 import LoginScreen from "./src/screens/LoginScreen";
 import CadastroScreen from "./src/screens/CadastroScreen";
@@ -19,15 +23,63 @@ import SolicitacoesPendentesScreen from "./src/screens/SolicitacoesPendentesScre
 import QrCodeScannerScreen from "./src/screens/QrCodeScannerScreen";
 import NotificacoesScreen from "./src/screens/NotificacoesScreen";
 import ManutencaoFormScreen from "./src/screens/ManutencaoFormScreen";
+import AuditoriaScreen from "./src/screens/AuditoriaScreen";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
+function IfpeHeaderBackground() {
+  return (
+    <LinearGradient
+      colors={["#071A0C", "#0F2F17", "#194C25"]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={StyleSheet.absoluteFill}
+    >
+      <View style={styles.headerGlossLine} />
+    </LinearGradient>
+  );
+}
+
+function HomeHeaderTitle() {
+  return (
+    <View style={styles.homeTitleRow}>
+      <View style={styles.homeLogoGlass}>
+        <IfpeLogo variant="icon" moduleSize={5} />
+      </View>
+      <View>
+        <Text style={styles.homeTitleMain}>IFPE Patrimônio</Text>
+        <Text style={styles.homeTitleSub}>Instituto Federal • Pernambuco</Text>
+      </View>
+    </View>
+  );
+}
+
+function LiquidTabBarBackground() {
+  return (
+    <View style={styles.tabBgWrapper}>
+      <BlurView
+        intensity={Platform.OS === "ios" ? 72 : 45}
+        tint="light"
+        style={StyleSheet.absoluteFill}
+      />
+      <LinearGradient
+        colors={["rgba(255, 255, 255, 0.88)", "rgba(244, 250, 245, 0.82)"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={styles.tabTopSheen} />
+    </View>
+  );
+}
+
 const headerPadrao = {
-  headerStyle: { backgroundColor: "#1e293b" },
-  headerTintColor: "#ffffff",
+  headerStyle: { backgroundColor: "#0B2611" },
+  headerBackground: () => <IfpeHeaderBackground />,
+  headerTintColor: IFPE.white,
   headerTitleAlign: "center",
-  headerTitleStyle: { fontWeight: "700", fontSize: 17 },
+  headerTitleStyle: { fontWeight: "800", fontSize: 17, color: IFPE.white },
   headerShadowVisible: false,
 };
 
@@ -43,27 +95,15 @@ function SolicitacoesStack() {
   );
 }
 
-function BotaoNovoMaterial({ navigation }) {
-  const { usuario } = useAuth();
-
-  if (!usuario) return null;
-  if (usuario.role !== "ROLE_ADM") return null;
-
+function AuditoriaStack() {
   return (
-    <TouchableOpacity
-      onPress={() => navigation.navigate("CadastroMaterial")}
-      style={{
-        marginRight: 10,
-        backgroundColor: "rgba(255, 255, 255, 0.15)",
-        width: 34,
-        height: 34,
-        borderRadius: 10,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      <Ionicons name="add" size={22} color="#ffffff" />
-    </TouchableOpacity>
+    <Stack.Navigator>
+      <Stack.Screen
+        name="AuditoriaList"
+        component={AuditoriaScreen}
+        options={{ ...headerPadrao, title: "Auditoria do Sistema" }}
+      />
+    </Stack.Navigator>
   );
 }
 
@@ -73,13 +113,12 @@ function MateriaisStack() {
       <Stack.Screen
         name="Home"
         component={HomeScreen}
-        options={({ navigation }) => ({
+        options={{
           ...headerPadrao,
-          title: "Inventário de Bens",
+          headerTitle: () => <HomeHeaderTitle />,
           headerTitleAlign: "left",
-          headerTitleStyle: { fontWeight: "800", fontSize: 19, color: "#ffffff" },
           headerBackVisible: false,
-        })}
+        }}
       />
       <Stack.Screen
         name="Movimentacao"
@@ -104,7 +143,7 @@ function MateriaisStack() {
       <Stack.Screen
         name="QrCodeScanner"
         component={QrCodeScannerScreen}
-        options={{ ...headerPadrao, title: "Leitor de QR Code" }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="Notificacoes"
@@ -115,6 +154,11 @@ function MateriaisStack() {
         name="ManutencaoForm"
         component={ManutencaoFormScreen}
         options={{ ...headerPadrao, title: "Solicitar Manutenção" }}
+      />
+      <Stack.Screen
+        name="AuditoriaRegistro"
+        component={AuditoriaScreen}
+        options={{ ...headerPadrao, title: "Auditoria do Item" }}
       />
     </Stack.Navigator>
   );
@@ -147,29 +191,48 @@ function PerfilStack() {
 
 const tabScreenOptions = ({ route }) => ({
   headerShown: false,
-  tabBarActiveTintColor: "#2563eb",
-  tabBarInactiveTintColor: "#64748b",
+  tabBarActiveTintColor: IFPE.green,
+  tabBarInactiveTintColor: "#5E7164",
+  tabBarHideOnKeyboard: true,
+  tabBarBackground: () => <LiquidTabBarBackground />,
   tabBarStyle: {
-    backgroundColor: "#ffffff",
-    borderTopColor: "#e2e8f0",
-    borderTopWidth: 1,
-    height: 60,
-    paddingBottom: 8,
+    position: "absolute",
+    left: 14,
+    right: 14,
+    bottom: 12,
+    height: 64,
+    borderRadius: 26,
+    borderTopWidth: 0,
+    backgroundColor: "transparent",
+    paddingBottom: 6,
     paddingTop: 6,
+    shadowColor: "#061509",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 22,
+    elevation: 10,
   },
   tabBarLabelStyle: {
-    fontSize: 11,
-    fontWeight: "600",
+    fontSize: 10.5,
+    fontWeight: "700",
+    marginTop: 1,
   },
-  tabBarIcon: ({ color, size, focused }) => {
+  tabBarIcon: ({ color, focused }) => {
     const icons = {
       Materiais: focused ? "cube" : "cube-outline",
       Movimentações: focused ? "swap-horizontal" : "swap-horizontal-outline",
       Solicitações: focused ? "time" : "time-outline",
+      Auditoria: focused ? "shield-checkmark" : "shield-checkmark-outline",
       Perfil: focused ? "person" : "person-outline",
     };
     return (
-      <Ionicons name={icons[route.name] || "ellipse-outline"} size={size} color={color} />
+      <View style={[styles.tabIconPill, focused && styles.tabIconPillActive]}>
+        <Ionicons
+          name={icons[route.name] || "ellipse-outline"}
+          size={20}
+          color={color}
+        />
+      </View>
     );
   },
 });
@@ -177,8 +240,21 @@ const tabScreenOptions = ({ route }) => ({
 function ClienteTabs() {
   return (
     <Tab.Navigator screenOptions={tabScreenOptions}>
-      <Tab.Screen name="Materiais" component={MateriaisStack} />
-      <Tab.Screen name="Perfil" component={PerfilStack} />
+      <Tab.Screen
+        name="Materiais"
+        component={MateriaisStack}
+        options={{ tabBarLabel: "Bens" }}
+      />
+      <Tab.Screen
+        name="Movimentações"
+        component={MovimentacoesStack}
+        options={{ tabBarLabel: "Histórico" }}
+      />
+      <Tab.Screen
+        name="Perfil"
+        component={PerfilStack}
+        options={{ tabBarLabel: "Perfil" }}
+      />
     </Tab.Navigator>
   );
 }
@@ -186,10 +262,31 @@ function ClienteTabs() {
 function AdminTabs() {
   return (
     <Tab.Navigator screenOptions={tabScreenOptions}>
-      <Tab.Screen name="Materiais" component={MateriaisStack} />
-      <Tab.Screen name="Movimentações" component={MovimentacoesStack} />
-      <Tab.Screen name="Solicitações" component={SolicitacoesStack} />
-      <Tab.Screen name="Perfil" component={PerfilStack} />
+      <Tab.Screen
+        name="Materiais"
+        component={MateriaisStack}
+        options={{ tabBarLabel: "Bens" }}
+      />
+      <Tab.Screen
+        name="Movimentações"
+        component={MovimentacoesStack}
+        options={{ tabBarLabel: "Movim." }}
+      />
+      <Tab.Screen
+        name="Solicitações"
+        component={SolicitacoesStack}
+        options={{ tabBarLabel: "Pedidos" }}
+      />
+      <Tab.Screen
+        name="Auditoria"
+        component={AuditoriaStack}
+        options={{ tabBarLabel: "Auditoria" }}
+      />
+      <Tab.Screen
+        name="Perfil"
+        component={PerfilStack}
+        options={{ tabBarLabel: "Perfil" }}
+      />
     </Tab.Navigator>
   );
 }
@@ -208,8 +305,13 @@ function Routes() {
 
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color="#1a73e8" />
+      <View style={styles.loadingRoot}>
+        <IfpeLogo variant="vertical" theme="dark" moduleSize={11} glassBadge />
+        <ActivityIndicator
+          size="large"
+          color={IFPE.green}
+          style={{ marginTop: 24 }}
+        />
       </View>
     );
   }
@@ -228,3 +330,69 @@ export default function App() {
     </AuthProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  loadingRoot: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: IFPE.greenObsidian,
+  },
+  headerGlossLine: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.16)",
+  },
+  homeTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  homeLogoGlass: {
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.9)",
+  },
+  homeTitleMain: {
+    color: IFPE.white,
+    fontSize: 16.5,
+    fontWeight: "900",
+    letterSpacing: -0.2,
+  },
+  homeTitleSub: {
+    color: "rgba(255, 255, 255, 0.72)",
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  tabBgWrapper: {
+    flex: 1,
+    borderRadius: 26,
+    overflow: "hidden",
+    borderWidth: 1.5,
+    borderColor: "rgba(255, 255, 255, 0.95)",
+  },
+  tabTopSheen: {
+    position: "absolute",
+    top: 0,
+    left: 16,
+    right: 16,
+    height: 1.5,
+    backgroundColor: "rgba(255, 255, 255, 0.95)",
+  },
+  tabIconPill: {
+    width: 40,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  tabIconPillActive: {
+    backgroundColor: "rgba(47, 158, 65, 0.15)",
+  },
+});

@@ -4,18 +4,40 @@ import {
   Text,
   FlatList,
   StyleSheet,
-  ActivityIndicator,
   RefreshControl,
+  TouchableOpacity,
+  ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import api from "../services/api";
 import Toast from "../components/Toast";
+import OfflineBanner from "../components/OfflineBanner";
+import LiquidBackdrop from "../components/LiquidBackdrop";
+import GlassCard from "../components/GlassCard";
+import { IFPE } from "../theme/theme";
+import { formatarDataHora } from "../utils/masks";
+import {
+  CACHE_KEYS,
+  salvarCache,
+  lerCache,
+  isErroDeConexao,
+} from "../services/cacheService";
+
+const STATUS_FILTROS = [
+  { id: "TODAS", label: "Todas" },
+  { id: "APROVADA", label: "Aprovadas" },
+  { id: "PENDENTE", label: "Pendentes" },
+  { id: "REPROVADA", label: "Reprovadas" },
+];
 
 export default function MovimentacaoListScreen({ route }) {
   const { materialId, materialNome } = route.params || {};
   const [movimentacoes, setMovimentacoes] = useState([]);
+  const [statusFiltro, setStatusFiltro] = useState("TODAS");
   const [loading, setLoading] = useState(true);
+  const [modoOffline, setModoOffline] = useState(false);
+  const [cacheUpdatedAt, setCacheUpdatedAt] = useState(null);
 
   const [toast, setToast] = useState({
     visivel: false,
@@ -28,37 +50,83 @@ export default function MovimentacaoListScreen({ route }) {
   useFocusEffect(
     useCallback(() => {
       carregarHistorico();
-    }, [materialId]),
+    }, [materialId])
   );
 
   const carregarHistorico = async () => {
     setLoading(true);
+    const cacheKey =
+      materialId && materialId !== 0
+        ? CACHE_KEYS.movimentacoesPatrimonio(materialId)
+        : CACHE_KEYS.MOVIMENTACOES;
+
     try {
       const response =
         materialId && materialId !== 0
           ? await api.get(`/movimentacao/patrimonio/${materialId}`)
           : await api.get("/movimentacao");
-      setMovimentacoes(response.data);
+      const lista = response.data || [];
+      setMovimentacoes(lista);
+      setModoOffline(false);
+      await salvarCache(cacheKey, lista);
     } catch (error) {
-      const msg =
-        error.response?.data?.message ||
-        "Não foi possível carregar o histórico.";
-      mostrarToast(msg, "erro");
+      if (isErroDeConexao(error)) {
+        const cache = await lerCache(cacheKey);
+        if (cache?.data) {
+          setMovimentacoes(cache.data);
+          setModoOffline(true);
+          setCacheUpdatedAt(cache.updatedAt);
+        } else {
+          mostrarToast("Sem conexão e sem histórico em cache local.", "erro");
+        }
+      } else {
+        const msg =
+          error.response?.data?.message ||
+          "Não foi possível carregar o histórico.";
+        mostrarToast(msg, "erro");
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const formatarData = (dataString) => {
-    if (!dataString) return "—";
-    return new Date(dataString).toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  const obterEstiloStatus = (status) => {
+    switch (status) {
+      case "APROVADA":
+        return {
+          rotulo: "APROVADA",
+          bg: IFPE.greenSoft,
+          cor: IFPE.green,
+          borda: IFPE.greenBorder,
+        };
+      case "PENDENTE":
+        return {
+          rotulo: "PENDENTE",
+          bg: IFPE.amberSoft,
+          cor: IFPE.amber,
+          borda: IFPE.amberBorder,
+        };
+      case "REPROVADA":
+        return {
+          rotulo: "REPROVADA",
+          bg: IFPE.redSoft,
+          cor: IFPE.red,
+          borda: IFPE.redBorder,
+        };
+      default:
+        return {
+          rotulo: status || "TRANSFERÊNCIA",
+          bg: IFPE.greenSoft,
+          cor: IFPE.greenDark,
+          borda: IFPE.greenBorder,
+        };
+    }
   };
+
+  const listaFiltrada =
+    statusFiltro === "TODAS"
+      ? movimentacoes
+      : movimentacoes.filter((m) => m.status === statusFiltro);
 
   const renderItem = ({ item }) => {
     const nomeItem =
@@ -66,12 +134,19 @@ export default function MovimentacaoListScreen({ route }) {
       item.patrimonio?.nome ||
       "Material Desconhecido";
     const codPatrimonio = item.patrimonio?.codigoPatrimonio;
-    const nomeResp = item.usuario?.nome || "Colaborador";
-    const inicialResp = nomeResp.charAt(0).toUpperCase();
+    const nomeSolicitante =
+      item.solicitante?.nome || item.usuario?.nome || "Colaborador";
+    const nomeAprovador = item.aprovador?.nome || null;
+    const inicialResp = nomeSolicitante.charAt(0).toUpperCase();
+    const badge = obterEstiloStatus(item.status);
+    const dataRef =
+      item.dataMovimentacao ||
+      item.dataResposta ||
+      item.dataSolicitacao ||
+      item.createdAt;
 
     return (
-      <View style={styles.card}>
-        {/* Cabeçalho do Card */}
+      <GlassCard noPadding style={styles.card} contentStyle={styles.cardInner}>
         <View style={styles.cardHeader}>
           <View style={{ flex: 1, marginRight: 8 }}>
             <Text style={styles.materialNome} numberOfLines={1}>
@@ -79,18 +154,29 @@ export default function MovimentacaoListScreen({ route }) {
             </Text>
             {codPatrimonio ? (
               <View style={styles.patrimonioPill}>
-                <Ionicons name="barcode-outline" size={12} color="#2563eb" style={{ marginRight: 4 }} />
+                <Ionicons
+                  name="barcode-outline"
+                  size={12}
+                  color={IFPE.green}
+                  style={{ marginRight: 4 }}
+                />
                 <Text style={styles.patrimonioPillText}>{codPatrimonio}</Text>
               </View>
             ) : null}
           </View>
 
-          <View style={styles.badgeTipo}>
-            <Text style={styles.badgeTipoText}>TRANSFERÊNCIA</Text>
+          <View
+            style={[
+              styles.badgeTipo,
+              { backgroundColor: badge.bg, borderColor: badge.borda },
+            ]}
+          >
+            <Text style={[styles.badgeTipoText, { color: badge.cor }]}>
+              {badge.rotulo}
+            </Text>
           </View>
         </View>
 
-        {/* Visual de Rota Origem ➔ Destino */}
         <View style={styles.rotaContainer}>
           <View style={styles.rotaBox}>
             <Text style={styles.rotaLabel}>ORIGEM</Text>
@@ -100,51 +186,79 @@ export default function MovimentacaoListScreen({ route }) {
           </View>
 
           <View style={styles.rotaArrowBox}>
-            <Ionicons name="arrow-forward" size={15} color="#ffffff" />
+            <Ionicons name="arrow-forward" size={14} color={IFPE.white} />
           </View>
 
           <View style={styles.rotaBox}>
-            <Text style={[styles.rotaLabel, { color: "#2563eb" }]}>DESTINO</Text>
-            <Text style={[styles.rotaNome, { color: "#1e293b", fontWeight: "700" }]} numberOfLines={1}>
+            <Text style={[styles.rotaLabel, { color: IFPE.green }]}>
+              DESTINO
+            </Text>
+            <Text
+              style={[
+                styles.rotaNome,
+                { color: IFPE.black, fontWeight: "800" },
+              ]}
+              numberOfLines={1}
+            >
               {item.localDestino?.nome || "—"}
             </Text>
           </View>
         </View>
 
-        {/* Observação / Justificativa */}
         {item.observacao ? (
           <View style={styles.observacaoBox}>
-            <Ionicons name="chatbox-ellipses-outline" size={14} color="#64748b" style={{ marginRight: 6, marginTop: 1 }} />
-            <Text style={styles.observacaoText}>
-              "{item.observacao}"
+            <Ionicons
+              name="chatbox-ellipses-outline"
+              size={14}
+              color={IFPE.green}
+              style={{ marginRight: 6, marginTop: 1 }}
+            />
+            <Text style={styles.observacaoText}>"{item.observacao}"</Text>
+          </View>
+        ) : null}
+
+        {item.observacaoAdmin ? (
+          <View style={styles.observacaoAdminBox}>
+            <Text style={styles.observacaoAdminLabel}>Parecer ADM:</Text>
+            <Text style={styles.observacaoAdminText}>
+              {item.observacaoAdmin}
             </Text>
           </View>
         ) : null}
 
-        {/* Rodapé: Responsável e Data */}
         <View style={styles.cardFooter}>
           <View style={styles.responsavelBox}>
             <View style={styles.avatarMini}>
               <Text style={styles.avatarMiniText}>{inicialResp}</Text>
             </View>
-            <Text style={styles.responsavelText} numberOfLines={1}>
-              {nomeResp}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.responsavelText} numberOfLines={1}>
+                {nomeSolicitante}
+              </Text>
+              {nomeAprovador && nomeAprovador !== nomeSolicitante ? (
+                <Text style={styles.aprovadorSubText} numberOfLines={1}>
+                  Avaliado por: {nomeAprovador}
+                </Text>
+              ) : null}
+            </View>
           </View>
 
           <View style={styles.dataBox}>
-            <Ionicons name="time-outline" size={13} color="#94a3b8" style={{ marginRight: 4 }} />
-            <Text style={styles.dataText}>
-              {formatarData(item.dataMovimentacao || item.createdAt)}
-            </Text>
+            <Ionicons
+              name="time-outline"
+              size={13}
+              color={IFPE.inkSubtle}
+              style={{ marginRight: 4 }}
+            />
+            <Text style={styles.dataText}>{formatarDataHora(dataRef)}</Text>
           </View>
         </View>
-      </View>
+      </GlassCard>
     );
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#f8fafc" }}>
+    <LiquidBackdrop variant="light">
       <Toast
         visivel={toast.visivel}
         tipo={toast.tipo}
@@ -152,99 +266,148 @@ export default function MovimentacaoListScreen({ route }) {
         onFechar={() => setToast((t) => ({ ...t, visivel: false }))}
       />
 
+      {modoOffline && (
+        <OfflineBanner
+          updatedAt={cacheUpdatedAt}
+          onTentarNovamente={carregarHistorico}
+        />
+      )}
+
+      {/* Filtros de Status Liquid Glass */}
+      <View style={styles.filtrosBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsScroll}
+        >
+          {STATUS_FILTROS.map((f) => {
+            const ativo = statusFiltro === f.id;
+            return (
+              <TouchableOpacity
+                key={f.id}
+                style={[styles.chip, ativo && styles.chipAtivo]}
+                onPress={() => setStatusFiltro(f.id)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.chipTexto, ativo && styles.chipTextoAtivo]}>
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
       <FlatList
-        data={movimentacoes}
+        data={listaFiltrada}
         keyExtractor={(item) => String(item.id)}
         renderItem={renderItem}
         contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={loading}
             onRefresh={carregarHistorico}
-            colors={["#2563eb"]}
-            tintColor="#2563eb"
+            colors={[IFPE.green]}
+            tintColor={IFPE.green}
           />
         }
         ListHeaderComponent={
           materialNome && materialNome !== "Todas" ? (
             <View style={styles.headerInfoBanner}>
-              <Ionicons name="filter" size={14} color="#2563eb" style={{ marginRight: 6 }} />
+              <Ionicons
+                name="filter"
+                size={14}
+                color={IFPE.green}
+                style={{ marginRight: 6 }}
+              />
               <Text style={styles.headerInfoText}>
-                Exibindo histórico de: <Text style={{ fontWeight: "700" }}>{materialNome}</Text>
+                Exibindo histórico de:{" "}
+                <Text style={{ fontWeight: "800" }}>{materialNome}</Text>
               </Text>
             </View>
           ) : (
             <View style={styles.headerCountBanner}>
               <Text style={styles.headerCountText}>
-                {movimentacoes.length} {movimentacoes.length === 1 ? "movimentação registrada" : "movimentações registradas"}
+                {listaFiltrada.length}{" "}
+                {listaFiltrada.length === 1
+                  ? "movimentação registrada"
+                  : "movimentações registradas"}
               </Text>
             </View>
           )
         }
         ListEmptyComponent={
           !loading ? (
-            <View style={styles.emptyContainer}>
+            <GlassCard style={styles.emptyContainer}>
               <View style={styles.emptyIconBox}>
                 <Ionicons
                   name="swap-horizontal-outline"
-                  size={42}
-                  color="#2563eb"
+                  size={40}
+                  color={IFPE.green}
                 />
               </View>
               <Text style={styles.emptyTitle}>Nenhuma movimentação</Text>
               <Text style={styles.emptySubtitle}>
                 As transferências entre locais de patrimônios aparecerão aqui.
               </Text>
-            </View>
+            </GlassCard>
           ) : null
         }
       />
-    </View>
+    </LiquidBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
+  filtrosBar: {
+    backgroundColor: "rgba(255, 255, 255, 0.78)",
+    borderBottomWidth: 1,
+    borderBottomColor: IFPE.glassBorder,
+    paddingVertical: 10,
+  },
+  chipsScroll: { paddingHorizontal: 16, gap: 8 },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: "rgba(255, 255, 255, 0.85)",
+    borderWidth: 1,
+    borderColor: IFPE.glassBorder,
+  },
+  chipAtivo: { backgroundColor: IFPE.green, borderColor: IFPE.green },
+  chipTexto: { fontSize: 12.5, fontWeight: "700", color: IFPE.inkMuted },
+  chipTextoAtivo: { color: IFPE.white, fontWeight: "800" },
   container: {
     padding: 16,
-    paddingBottom: 32,
+    paddingBottom: 108,
     flexGrow: 1,
   },
   headerInfoBanner: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#eff6ff",
+    backgroundColor: IFPE.greenSoft,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    paddingVertical: 9,
+    borderRadius: 14,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: "#bfdbfe",
+    borderColor: IFPE.greenBorder,
   },
-  headerInfoText: {
-    fontSize: 12.5,
-    color: "#1e40af",
-  },
-  headerCountBanner: {
-    marginBottom: 12,
-  },
+  headerInfoText: { fontSize: 12.5, color: IFPE.greenDark, fontWeight: "600" },
+  headerCountBanner: { marginBottom: 12 },
   headerCountText: {
     fontSize: 12,
-    fontWeight: "700",
-    color: "#64748b",
+    fontWeight: "800",
+    color: IFPE.inkMuted,
     letterSpacing: 0.4,
   },
   card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 18,
-    padding: 16,
+    borderRadius: 22,
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+  },
+  cardInner: {
+    padding: 16,
   },
   cardHeader: {
     flexDirection: "row",
@@ -252,102 +415,98 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     marginBottom: 12,
   },
-  materialNome: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#0f172a",
-  },
+  materialNome: { fontSize: 15.5, fontWeight: "900", color: IFPE.black },
   patrimonioPill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#f1f5f9",
-    alignSelf: "flex-start",
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginTop: 4,
-  },
-  patrimonioPillText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#2563eb",
-  },
-  badgeTipo: {
-    backgroundColor: "#eff6ff",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    backgroundColor: IFPE.greenSoft,
     borderWidth: 1,
-    borderColor: "#bfdbfe",
+    borderColor: IFPE.greenBorder,
+    alignSelf: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 8,
+    marginTop: 5,
+  },
+  patrimonioPillText: { fontSize: 11, fontWeight: "800", color: IFPE.green },
+  badgeTipo: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 9,
+    borderWidth: 1,
   },
   badgeTipoText: {
     fontSize: 10,
-    color: "#1d4ed8",
     fontWeight: "800",
     letterSpacing: 0.4,
   },
   rotaContainer: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#f8fafc",
-    padding: 10,
-    borderRadius: 14,
+    backgroundColor: "rgba(246, 250, 247, 0.9)",
+    padding: 11,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#f1f5f9",
+    borderColor: IFPE.greenBorder,
     marginBottom: 10,
   },
-  rotaBox: {
-    flex: 1,
-  },
+  rotaBox: { flex: 1 },
   rotaLabel: {
     fontSize: 9.5,
     fontWeight: "800",
-    color: "#94a3b8",
+    color: IFPE.inkSubtle,
     letterSpacing: 0.5,
     marginBottom: 2,
   },
-  rotaNome: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#475569",
-  },
+  rotaNome: { fontSize: 13, fontWeight: "700", color: IFPE.inkMuted },
   rotaArrowBox: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#2563eb",
+    backgroundColor: IFPE.green,
     justifyContent: "center",
     alignItems: "center",
     marginHorizontal: 10,
-    shadowColor: "#2563eb",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
   },
   observacaoBox: {
     flexDirection: "row",
-    backgroundColor: "#f8fafc",
+    backgroundColor: "rgba(255, 255, 255, 0.72)",
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 10,
-    marginBottom: 10,
+    borderRadius: 12,
+    marginBottom: 8,
     borderLeftWidth: 3,
-    borderLeftColor: "#2563eb",
+    borderLeftColor: IFPE.green,
   },
   observacaoText: {
     flex: 1,
     fontSize: 12,
-    color: "#475569",
+    color: IFPE.inkMuted,
     fontStyle: "italic",
     lineHeight: 16,
   },
+  observacaoAdminBox: {
+    backgroundColor: IFPE.greenSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: IFPE.greenBorder,
+  },
+  observacaoAdminLabel: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: IFPE.greenDark,
+  },
+  observacaoAdminText: { fontSize: 12, color: IFPE.ink, marginTop: 2 },
   cardFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingTop: 8,
+    paddingTop: 9,
     borderTopWidth: 1,
-    borderTopColor: "#f1f5f9",
+    borderTopColor: IFPE.borderNeutral,
   },
   responsavelBox: {
     flexDirection: "row",
@@ -356,59 +515,44 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   avatarMini: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: "#2563eb",
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: IFPE.greenDeep,
     justifyContent: "center",
     alignItems: "center",
-    marginRight: 6,
+    marginRight: 7,
   },
-  avatarMiniText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#ffffff",
-  },
-  responsavelText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#475569",
-  },
-  dataBox: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  dataText: {
-    fontSize: 11,
-    color: "#94a3b8",
-    fontWeight: "500",
-  },
+  avatarMiniText: { fontSize: 11, fontWeight: "800", color: IFPE.white },
+  responsavelText: { fontSize: 12, fontWeight: "700", color: IFPE.ink },
+  aprovadorSubText: { fontSize: 10.5, color: IFPE.inkMuted },
+  dataBox: { flexDirection: "row", alignItems: "center" },
+  dataText: { fontSize: 11, color: IFPE.inkSubtle, fontWeight: "600" },
   emptyContainer: {
-    flex: 1,
-    justifyContent: "center",
     alignItems: "center",
-    paddingVertical: 60,
+    paddingVertical: 38,
+    marginTop: 28,
   },
   emptyIconBox: {
     width: 72,
     height: 72,
-    borderRadius: 36,
-    backgroundColor: "#eff6ff",
+    borderRadius: 24,
+    backgroundColor: IFPE.greenSoft,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: "#bfdbfe",
+    borderColor: IFPE.greenBorder,
   },
   emptyTitle: {
     fontSize: 17,
-    fontWeight: "800",
-    color: "#1e293b",
+    fontWeight: "900",
+    color: IFPE.black,
     marginBottom: 4,
   },
   emptySubtitle: {
     fontSize: 13,
-    color: "#94a3b8",
+    color: IFPE.inkMuted,
     textAlign: "center",
     maxWidth: 260,
   },

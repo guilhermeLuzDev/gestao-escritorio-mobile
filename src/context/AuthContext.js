@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect, useContext } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { CACHE_KEYS } from "../services/cacheService";
 import api from "../services/api";
 
 const AuthContext = createContext({});
@@ -52,7 +53,15 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    await AsyncStorage.multiRemove(["@token", "@usuario"]);
+    await AsyncStorage.multiRemove([
+      "@token",
+      "@usuario",
+      CACHE_KEYS.PERFIL,
+      CACHE_KEYS.NOTIFICACOES,
+      CACHE_KEYS.AUDITORIA,
+      CACHE_KEYS.PENDENTES_MOV,
+      CACHE_KEYS.PENDENTES_MANUT,
+    ]);
     setUsuario(null);
   }
 

@@ -15,6 +15,21 @@ import { useFocusEffect } from "@react-navigation/native";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import Toast from "../components/Toast";
+import OfflineBanner from "../components/OfflineBanner";
+import LiquidBackdrop from "../components/LiquidBackdrop";
+import GlassCard from "../components/GlassCard";
+import GlassButton from "../components/GlassButton";
+import IfpeLogo from "../components/IfpeLogo";
+import { IFPE, GLASS_SHADOW } from "../theme/theme";
+import { formatarDataHora, formatarMoedaExibicao } from "../utils/masks";
+import {
+  CACHE_KEYS,
+  salvarCache,
+  lerCache,
+  atualizarIndicePatrimoniosDeMateriais,
+  isErroDeConexao,
+} from "../services/cacheService";
+import { dispararHapticoImpactoLeve } from "../utils/haptics";
 
 export default function DetalhesMaterialScreen({ route, navigation }) {
   const materialParam = route.params?.material || null;
@@ -22,20 +37,27 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
   const [materialAtual, setMaterialAtual] = useState(materialParam);
   const [historico, setHistorico] = useState([]);
   const [historicoManutencoes, setHistoricoManutencoes] = useState([]);
-  const [abaHistorico, setAbaHistorico] = useState("movimentacoes"); // 'movimentacoes' | 'manutencoes'
+  const [abaHistorico, setAbaHistorico] = useState("movimentacoes");
   const [loadingMaterial, setLoadingMaterial] = useState(!materialParam && !!materialId);
   const [loadingHistorico, setLoadingHistorico] = useState(true);
   const [patrimoniosSelecionados, setPatrimoniosSelecionados] = useState([]);
+  const [modoOffline, setModoOffline] = useState(false);
+  const [cacheUpdatedAt, setCacheUpdatedAt] = useState(null);
   const [modalQrCode, setModalQrCode] = useState({
     visivel: false,
     patrimonio: null,
     loading: false,
+    usarFallbackExterno: false,
+    cacheBust: Date.now(),
   });
   const { usuario } = useAuth();
 
   const toggleSelecionar = (pat) => {
+    dispararHapticoImpactoLeve();
     if (patrimoniosSelecionados.some((p) => p.id === pat.id)) {
-      setPatrimoniosSelecionados(patrimoniosSelecionados.filter((p) => p.id !== pat.id));
+      setPatrimoniosSelecionados(
+        patrimoniosSelecionados.filter((p) => p.id !== pat.id)
+      );
     } else {
       setPatrimoniosSelecionados([...patrimoniosSelecionados, pat]);
     }
@@ -65,17 +87,26 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
     }
 
     try {
-      setLoadingMaterial(true);
-      const responseMaterial = await api.get(`/material/${materialId}`);
-      setMaterialAtual(responseMaterial.data);
-
+      setLoadingMaterial(!materialAtual);
       setLoadingHistorico(true);
-      const responseHistorico = await api.get("/movimentacao");
 
-      const listPatrimonios = responseMaterial.data.patrimonios || [];
+      const responseMaterial = await api.get(`/material/${materialId}`);
+      const matData = responseMaterial.data;
+      setMaterialAtual(matData);
+      setModoOffline(false);
+
+      await salvarCache(CACHE_KEYS.materialDetalhe(materialId), matData);
+      await atualizarIndicePatrimoniosDeMateriais([matData]);
+
+      const responseHistorico = await api.get("/movimentacao");
+      const todasMovs = responseHistorico.data || [];
+      await salvarCache(CACHE_KEYS.MOVIMENTACOES, todasMovs);
+
+      const listPatrimonios = matData.patrimonios || [];
       const listPatrimonioIds = listPatrimonios.map((p) => p.id);
-      const historicoFiltrado = (responseHistorico.data || []).filter(
-        (mov) => mov.patrimonio?.id && listPatrimonioIds.includes(mov.patrimonio.id)
+      const historicoFiltrado = todasMovs.filter(
+        (mov) =>
+          mov.patrimonio?.id && listPatrimonioIds.includes(mov.patrimonio.id)
       );
       setHistorico(historicoFiltrado);
 
@@ -85,13 +116,54 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
         );
         const respsManut = await Promise.all(promessasManut);
         const todasManut = respsManut.flatMap((r) => r.data || []);
-        todasManut.sort((a, b) => new Date(b.dataSolicitacao || 0) - new Date(a.dataSolicitacao || 0));
+        todasManut.sort(
+          (a, b) =>
+            new Date(b.dataSolicitacao || 0) - new Date(a.dataSolicitacao || 0)
+        );
         setHistoricoManutencoes(todasManut);
+        await salvarCache(
+          CACHE_KEYS.manutencoesMaterial(materialId),
+          todasManut
+        );
       } else {
         setHistoricoManutencoes([]);
       }
-    } catch {
-      mostrarToast("Não foi possível carregar os dados do material.", "erro");
+    } catch (error) {
+      if (isErroDeConexao(error)) {
+        const [cacheMat, cacheMovs, cacheManut] = await Promise.all([
+          lerCache(CACHE_KEYS.materialDetalhe(materialId)),
+          lerCache(CACHE_KEYS.MOVIMENTACOES),
+          lerCache(CACHE_KEYS.manutencoesMaterial(materialId)),
+        ]);
+
+        const matFallback = cacheMat?.data || materialParam;
+        if (matFallback) {
+          setMaterialAtual(matFallback);
+          setModoOffline(true);
+          setCacheUpdatedAt(
+            cacheMat?.updatedAt || cacheMovs?.updatedAt || null
+          );
+
+          const patIds = (matFallback.patrimonios || []).map((p) => p.id);
+          if (Array.isArray(cacheMovs?.data)) {
+            setHistorico(
+              cacheMovs.data.filter(
+                (mov) => mov.patrimonio?.id && patIds.includes(mov.patrimonio.id)
+              )
+            );
+          }
+          if (Array.isArray(cacheManut?.data)) {
+            setHistoricoManutencoes(cacheManut.data);
+          }
+        } else {
+          mostrarToast(
+            "Sem conexão e sem dados em cache para este material.",
+            "erro"
+          );
+        }
+      } else {
+        mostrarToast("Não foi possível carregar os dados do material.", "erro");
+      }
     } finally {
       setLoadingMaterial(false);
       setLoadingHistorico(false);
@@ -112,8 +184,11 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
               await api.delete(`/material/${materialAtual.id}`);
               mostrarToast("Material excluído com sucesso!", "sucesso");
               navigation.goBack();
-            } catch {
-              mostrarToast("Não foi possível excluir o material.", "erro");
+            } catch (error) {
+              const msg = isErroDeConexao(error)
+                ? "Sem conexão para excluir o material."
+                : "Não foi possível excluir o material.";
+              mostrarToast(msg, "erro");
             }
           },
         },
@@ -126,6 +201,8 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
       visivel: true,
       patrimonio: pat,
       loading: false,
+      usarFallbackExterno: false,
+      cacheBust: Date.now(),
     });
   };
 
@@ -133,11 +210,15 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
     if (!modalQrCode.patrimonio) return;
     setModalQrCode((prev) => ({ ...prev, loading: true }));
     try {
-      const resp = await api.post(`/patrimonio/${modalQrCode.patrimonio.id}/qrcode/regenerar`);
+      const resp = await api.post(
+        `/patrimonio/${modalQrCode.patrimonio.id}/qrcode/regenerar`
+      );
       setModalQrCode((prev) => ({
         ...prev,
         loading: false,
         patrimonio: resp.data || prev.patrimonio,
+        usarFallbackExterno: false,
+        cacheBust: Date.now(),
       }));
       mostrarToast("QR Code regenerado com sucesso!", "sucesso");
     } catch {
@@ -146,52 +227,116 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
     }
   };
 
-  const formatarData = (dataString) => {
-    if (!dataString) return "—";
-    return new Date(dataString).toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  const formatarValor = (valor) => {
-    if (!valor) return null;
-    return Number(valor).toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-    });
-  };
-
   const obterStatusPatrimonioBadge = (status) => {
     switch (status) {
       case "DISPONIVEL":
-        return { rotulo: "Disponível", bg: "#ecfdf5", cor: "#059669", borda: "#a7f3d0" };
+        return {
+          rotulo: "Disponível",
+          bg: IFPE.greenSoft,
+          cor: IFPE.green,
+          borda: IFPE.greenBorder,
+        };
       case "EM_USO":
-        return { rotulo: "Em Uso", bg: "#eff6ff", cor: "#2563eb", borda: "#bfdbfe" };
+        return {
+          rotulo: "Em Uso",
+          bg: "rgba(11, 38, 17, 0.08)",
+          cor: IFPE.greenDark,
+          borda: "rgba(33, 118, 48, 0.28)",
+        };
       case "EM_MANUTENCAO":
-        return { rotulo: "Manutenção", bg: "#fffbeb", cor: "#d97706", borda: "#fde68a" };
+        return {
+          rotulo: "Manutenção",
+          bg: IFPE.amberSoft,
+          cor: IFPE.amber,
+          borda: IFPE.amberBorder,
+        };
       case "BAIXADO":
-        return { rotulo: "Baixado", bg: "#fef2f2", cor: "#dc2626", borda: "#fecaca" };
+        return {
+          rotulo: "Baixado",
+          bg: IFPE.redSoft,
+          cor: IFPE.red,
+          borda: IFPE.redBorder,
+        };
       default:
-        return { rotulo: status || "Ativo", bg: "#f1f5f9", cor: "#475569", borda: "#cbd5e1" };
+        return {
+          rotulo: status || "Ativo",
+          bg: "rgba(15, 23, 17, 0.06)",
+          cor: IFPE.inkMuted,
+          borda: IFPE.borderNeutral,
+        };
+    }
+  };
+
+  const obterStatusMovBadge = (status) => {
+    switch (status) {
+      case "APROVADA":
+        return {
+          rotulo: "Aprovada",
+          bg: IFPE.greenSoft,
+          cor: IFPE.green,
+          borda: IFPE.greenBorder,
+        };
+      case "PENDENTE":
+        return {
+          rotulo: "Pendente",
+          bg: IFPE.amberSoft,
+          cor: IFPE.amber,
+          borda: IFPE.amberBorder,
+        };
+      case "REPROVADA":
+        return {
+          rotulo: "Reprovada",
+          bg: IFPE.redSoft,
+          cor: IFPE.red,
+          borda: IFPE.redBorder,
+        };
+      default:
+        return {
+          rotulo: status || "Registrada",
+          bg: IFPE.greenSoft,
+          cor: IFPE.greenDark,
+          borda: IFPE.greenBorder,
+        };
     }
   };
 
   const obterStatusManutencaoBadge = (status) => {
     switch (status) {
       case "PENDENTE":
-        return { rotulo: "Pendente", bg: "#fffbeb", cor: "#d97706", borda: "#fde68a" };
+        return {
+          rotulo: "Pendente",
+          bg: IFPE.amberSoft,
+          cor: IFPE.amber,
+          borda: IFPE.amberBorder,
+        };
       case "APROVADA":
-        return { rotulo: "Aprovada", bg: "#ecfdf5", cor: "#059669", borda: "#a7f3d0" };
+        return {
+          rotulo: "Aprovada",
+          bg: IFPE.greenSoft,
+          cor: IFPE.green,
+          borda: IFPE.greenBorder,
+        };
       case "REPROVADA":
-        return { rotulo: "Reprovada", bg: "#fef2f2", cor: "#dc2626", borda: "#fecaca" };
+        return {
+          rotulo: "Reprovada",
+          bg: IFPE.redSoft,
+          cor: IFPE.red,
+          borda: IFPE.redBorder,
+        };
       case "CONCLUIDA":
-        return { rotulo: "Concluída", bg: "#eff6ff", cor: "#2563eb", borda: "#bfdbfe" };
+        return {
+          rotulo: "Concluída",
+          bg: "rgba(11, 38, 17, 0.09)",
+          cor: IFPE.greenDark,
+          borda: "rgba(33, 118, 48, 0.28)",
+        };
       default:
-        return { rotulo: status || "Status", bg: "#f1f5f9", cor: "#475569", borda: "#cbd5e1" };
+        return {
+          rotulo: status || "Status",
+          bg: "rgba(15, 23, 17, 0.06)",
+          cor: IFPE.inkMuted,
+          borda: IFPE.borderNeutral,
+        };
     }
   };
 
@@ -204,23 +349,35 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
 
   if (loadingMaterial) {
     return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#2563eb" />
-      </View>
+      <LiquidBackdrop variant="light">
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color={IFPE.green} />
+        </View>
+      </LiquidBackdrop>
     );
   }
 
   if (!materialAtual) {
     return (
-      <View style={styles.centerContainer}>
-        <Text style={styles.erroTitulo}>Material não encontrado.</Text>
-        <TouchableOpacity
-          style={styles.btnVoltar}
-          onPress={() => navigation.goBack()}
-        >
-          <Text style={styles.btnVoltarTexto}>Voltar</Text>
-        </TouchableOpacity>
-      </View>
+      <LiquidBackdrop variant="light">
+        <View style={styles.centerContainer}>
+          <GlassCard style={{ width: "84%", alignItems: "center" }}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={44}
+              color={IFPE.red}
+              style={{ marginBottom: 10 }}
+            />
+            <Text style={styles.erroTitulo}>Material não encontrado.</Text>
+            <GlassButton
+              title="Voltar"
+              iconLeft="arrow-back"
+              onPress={() => navigation.goBack()}
+              style={{ width: "100%", marginTop: 14 }}
+            />
+          </GlassCard>
+        </View>
+      </LiquidBackdrop>
     );
   }
 
@@ -228,9 +385,17 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
   const totalDisponiveis = patrimonios.filter((p) => p.status === "DISPONIVEL").length;
   const totalEmUso = patrimonios.filter((p) => p.status === "EM_USO").length;
   const totalManutencao = patrimonios.filter((p) => p.status === "EM_MANUTENCAO").length;
+  const valorFormatado = formatarMoedaExibicao(materialAtual.valor);
+
+  const qrCodigoAtual = modalQrCode.patrimonio?.codigoPatrimonio || "";
+  const qrImageUri = modalQrCode.usarFallbackExterno
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(
+        qrCodigoAtual
+      )}`
+    : `${BASE_URL}/qrcodes/${encodeURIComponent(qrCodigoAtual)}.png?t=${modalQrCode.cacheBust}`;
 
   return (
-    <View style={styles.container}>
+    <LiquidBackdrop variant="light">
       <Toast
         visivel={toast.visivel}
         tipo={toast.tipo}
@@ -238,8 +403,17 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
         onFechar={() => setToast((t) => ({ ...t, visivel: false }))}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Hero Image */}
+      {modoOffline && (
+        <OfflineBanner
+          updatedAt={cacheUpdatedAt}
+          onTentarNovamente={carregarDados}
+        />
+      )}
+
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.heroContainer}>
           {uriImagem ? (
             <Image
@@ -249,18 +423,19 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
             />
           ) : (
             <View style={styles.heroPlaceholder}>
-              <Ionicons name="cube-outline" size={64} color="#cbd5e1" />
+              <View style={styles.heroPlaceholderIcon}>
+                <Ionicons name="cube-outline" size={44} color={IFPE.green} />
+              </View>
               <Text style={styles.heroPlaceholderTexto}>Sem foto anexada</Text>
             </View>
           )}
         </View>
 
-        {/* Card Principal de Informações */}
-        <View style={styles.mainInfoCard}>
+        <GlassCard variant="strong" style={styles.mainInfoCard}>
           <View style={styles.pillRow}>
             {materialAtual.categoria?.nome && (
               <View style={styles.categoriaPill}>
-                <Ionicons name="pricetag" size={11} color="#2563eb" />
+                <Ionicons name="pricetag" size={11} color={IFPE.green} />
                 <Text style={styles.categoriaPillTexto}>
                   {materialAtual.categoria.nome}
                 </Text>
@@ -268,8 +443,10 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
             )}
             {materialAtual.local?.nome && (
               <View style={styles.localPill}>
-                <Ionicons name="location" size={11} color="#475569" />
-                <Text style={styles.localPillTexto}>{materialAtual.local.nome}</Text>
+                <Ionicons name="location" size={11} color={IFPE.inkMuted} />
+                <Text style={styles.localPillTexto}>
+                  {materialAtual.local.nome}
+                </Text>
               </View>
             )}
           </View>
@@ -280,42 +457,62 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
             <Text style={styles.descricaoTexto}>{materialAtual.descricao}</Text>
           ) : null}
 
-          {materialAtual.valor && (
-            <Text style={styles.precoTexto}>
-              {formatarValor(materialAtual.valor)}
-            </Text>
+          {valorFormatado && (
+            <View style={styles.precoBadge}>
+              <Ionicons name="cash-outline" size={15} color={IFPE.green} />
+              <Text style={styles.precoTexto}>{valorFormatado}</Text>
+            </View>
           )}
 
-          {/* Grid de Métricas Rápidas */}
           <View style={styles.metricasGrid}>
             <View style={styles.metricaBox}>
               <Text style={styles.metricaNumero}>{materialAtual.quantidade}</Text>
               <Text style={styles.metricaRotulo}>Total</Text>
             </View>
-            <View style={[styles.metricaBox, { borderColor: "#a7f3d0", backgroundColor: "#f0fdf4" }]}>
-              <Text style={[styles.metricaNumero, { color: "#059669" }]}>
+            <View
+              style={[
+                styles.metricaBox,
+                { borderColor: IFPE.greenBorder, backgroundColor: IFPE.greenSoft },
+              ]}
+            >
+              <Text style={[styles.metricaNumero, { color: IFPE.green }]}>
                 {totalDisponiveis}
               </Text>
               <Text style={styles.metricaRotulo}>Disponíveis</Text>
             </View>
-            <View style={[styles.metricaBox, { borderColor: "#bfdbfe", backgroundColor: "#eff6ff" }]}>
-              <Text style={[styles.metricaNumero, { color: "#2563eb" }]}>
+            <View
+              style={[
+                styles.metricaBox,
+                {
+                  borderColor: "rgba(11, 38, 17, 0.16)",
+                  backgroundColor: "rgba(11, 38, 17, 0.06)",
+                },
+              ]}
+            >
+              <Text style={[styles.metricaNumero, { color: IFPE.greenDeep }]}>
                 {totalEmUso}
               </Text>
               <Text style={styles.metricaRotulo}>Em Uso</Text>
             </View>
             {totalManutencao > 0 && (
-              <View style={[styles.metricaBox, { borderColor: "#fde68a", backgroundColor: "#fffbeb" }]}>
-                <Text style={[styles.metricaNumero, { color: "#d97706" }]}>
+              <View
+                style={[
+                  styles.metricaBox,
+                  {
+                    borderColor: IFPE.amberBorder,
+                    backgroundColor: IFPE.amberSoft,
+                  },
+                ]}
+              >
+                <Text style={[styles.metricaNumero, { color: IFPE.amber }]}>
                   {totalManutencao}
                 </Text>
                 <Text style={styles.metricaRotulo}>Reparo</Text>
               </View>
             )}
           </View>
-        </View>
+        </GlassCard>
 
-        {/* Lista de Patrimônios Individuais */}
         {patrimonios.length > 0 && (
           <View style={styles.secaoPatrimonios}>
             <View style={styles.secaoHeader}>
@@ -324,22 +521,27 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
               </Text>
               <Text style={styles.secaoSub}>
                 {patrimoniosSelecionados.length > 0
-                  ? `${patrimoniosSelecionados.length} selecionado(s)`
+                  ? `${patrimoniosSelecionados.length} selecionado(s) para lote`
                   : "Toque no item para selecionar em lote"}
               </Text>
             </View>
 
             {patrimonios.map((pat) => {
-              const isSelected = patrimoniosSelecionados.some((p) => p.id === pat.id);
+              const isSelected = patrimoniosSelecionados.some(
+                (p) => p.id === pat.id
+              );
               const statusBadge = obterStatusPatrimonioBadge(pat.status);
 
               return (
-                <View
+                <GlassCard
                   key={pat.id}
+                  variant={isSelected ? "accent" : "light"}
+                  noPadding
                   style={[
                     styles.patrimonioCard,
                     isSelected && styles.patrimonioCardSelecionado,
                   ]}
+                  contentStyle={styles.patrimonioCardInner}
                 >
                   <TouchableOpacity
                     onPress={() => toggleSelecionar(pat)}
@@ -350,16 +552,17 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                       <Ionicons
                         name={isSelected ? "checkbox" : "square-outline"}
                         size={22}
-                        color={isSelected ? "#2563eb" : "#94a3b8"}
+                        color={isSelected ? IFPE.green : IFPE.inkSubtle}
                       />
                       <View style={{ gap: 2 }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <Text style={styles.codigoPatrimonio}>
-                            {pat.codigoPatrimonio}
-                          </Text>
-                        </View>
+                        <Text style={styles.codigoPatrimonio}>
+                          {pat.codigoPatrimonio}
+                        </Text>
                         <Text style={styles.localPatrimonio}>
-                          Local: {pat.local?.nome || materialAtual.local?.nome || "Sem local"}
+                          Local:{" "}
+                          {pat.local?.nome ||
+                            materialAtual.local?.nome ||
+                            "Sem local"}
                         </Text>
                       </View>
                     </View>
@@ -374,14 +577,16 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                       ]}
                     >
                       <Text
-                        style={[styles.statusBadgeTexto, { color: statusBadge.cor }]}
+                        style={[
+                          styles.statusBadgeTexto,
+                          { color: statusBadge.cor },
+                        ]}
                       >
                         {statusBadge.rotulo}
                       </Text>
                     </View>
                   </TouchableOpacity>
 
-                  {/* Ações Rápidas */}
                   <View style={styles.patrimonioAcoesRow}>
                     <TouchableOpacity
                       style={styles.btnAcaoPill}
@@ -391,8 +596,13 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                           patrimonio: pat,
                         })
                       }
+                      activeOpacity={0.8}
                     >
-                      <Ionicons name="swap-horizontal" size={14} color="#2563eb" />
+                      <Ionicons
+                        name="swap-horizontal"
+                        size={14}
+                        color={IFPE.green}
+                      />
                       <Text style={styles.btnAcaoPillTexto}>Transferir</Text>
                     </TouchableOpacity>
 
@@ -404,9 +614,15 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                           patrimonio: pat,
                         })
                       }
+                      activeOpacity={0.8}
                     >
-                      <Ionicons name="construct" size={13} color="#d97706" />
-                      <Text style={[styles.btnAcaoPillTexto, { color: "#d97706" }]}>
+                      <Ionicons name="construct" size={13} color={IFPE.amber} />
+                      <Text
+                        style={[
+                          styles.btnAcaoPillTexto,
+                          { color: IFPE.amber },
+                        ]}
+                      >
                         Manutenção
                       </Text>
                     </TouchableOpacity>
@@ -415,17 +631,22 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                       style={styles.btnQrCodePill}
                       onPress={() => abrirModalQrCode(pat)}
                       accessibilityLabel="Ver QR Code do Patrimônio"
+                      activeOpacity={0.8}
                     >
-                      <Ionicons name="qr-code-outline" size={15} color="#2563eb" />
+                      <Ionicons
+                        name="qr-code-outline"
+                        size={16}
+                        color={IFPE.greenDeep}
+                      />
                     </TouchableOpacity>
                   </View>
-                </View>
+                </GlassCard>
               );
             })}
           </View>
         )}
 
-        {/* Ações de Edição para ADM */}
+        {/* Ações de Gestão para ADM (Editar, Auditoria, Excluir) */}
         {usuario?.role === "ROLE_ADM" && (
           <View style={styles.adminAcoesContainer}>
             <TouchableOpacity
@@ -435,22 +656,43 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                   material: materialAtual,
                 })
               }
+              activeOpacity={0.8}
             >
-              <Ionicons name="create-outline" size={18} color="#2563eb" />
-              <Text style={styles.btnEditarMaterialTexto}>Editar Material</Text>
+              <Ionicons name="create-outline" size={18} color={IFPE.green} />
+              <Text style={styles.btnEditarMaterialTexto}>Editar</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.btnAuditoriaMaterial}
+              onPress={() =>
+                navigation.navigate("AuditoriaRegistro", {
+                  entidade: "MATERIAL",
+                  registroId: materialAtual.id,
+                  titulo: materialAtual.nome,
+                })
+              }
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={18}
+                color={IFPE.black}
+              />
+              <Text style={styles.btnAuditoriaMaterialTexto}>Auditoria</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.btnExcluirMaterial}
               onPress={handleExcluir}
+              activeOpacity={0.8}
             >
-              <Ionicons name="trash-outline" size={18} color="#dc2626" />
+              <Ionicons name="trash-outline" size={18} color={IFPE.red} />
               <Text style={styles.btnExcluirMaterialTexto}>Excluir</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* Abas de Histórico */}
+        {/* Abas de Histórico Liquid Glass */}
         <View style={styles.historicoTabsContainer}>
           <TouchableOpacity
             style={[
@@ -458,16 +700,20 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
               abaHistorico === "movimentacoes" && styles.historicoTabBtnAtivo,
             ]}
             onPress={() => setAbaHistorico("movimentacoes")}
+            activeOpacity={0.8}
           >
             <Ionicons
               name="swap-horizontal-outline"
               size={15}
-              color={abaHistorico === "movimentacoes" ? "#2563eb" : "#64748b"}
+              color={
+                abaHistorico === "movimentacoes" ? IFPE.green : IFPE.inkMuted
+              }
             />
             <Text
               style={[
                 styles.historicoTabTexto,
-                abaHistorico === "movimentacoes" && styles.historicoTabTextoAtivo,
+                abaHistorico === "movimentacoes" &&
+                  styles.historicoTabTextoAtivo,
               ]}
             >
               Transferências ({historico.length})
@@ -480,11 +726,12 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
               abaHistorico === "manutencoes" && styles.historicoTabBtnAtivo,
             ]}
             onPress={() => setAbaHistorico("manutencoes")}
+            activeOpacity={0.8}
           >
             <Ionicons
               name="construct-outline"
               size={15}
-              color={abaHistorico === "manutencoes" ? "#2563eb" : "#64748b"}
+              color={abaHistorico === "manutencoes" ? IFPE.green : IFPE.inkMuted}
             />
             <Text
               style={[
@@ -497,76 +744,56 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
           </TouchableOpacity>
         </View>
 
-        {/* Conteúdo das Abas de Histórico */}
         {loadingHistorico ? (
-          <ActivityIndicator color="#2563eb" style={{ marginVertical: 24 }} />
+          <ActivityIndicator color={IFPE.green} style={{ marginVertical: 24 }} />
         ) : abaHistorico === "movimentacoes" ? (
           historico.length === 0 ? (
-            <View style={styles.vazioHistorico}>
-              <Ionicons name="swap-horizontal-outline" size={36} color="#cbd5e1" />
+            <GlassCard style={styles.vazioCard}>
+              <Ionicons
+                name="swap-horizontal-outline"
+                size={34}
+                color={IFPE.inkSubtle}
+              />
               <Text style={styles.vazioHistoricoTexto}>
                 Nenhuma movimentação registrada para este material.
               </Text>
-            </View>
+            </GlassCard>
           ) : (
-            historico.map((item) => (
-              <View key={item.id} style={styles.historicoCard}>
-                <View style={styles.historicoHeader}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    <Ionicons name="barcode-outline" size={14} color="#2563eb" />
-                    <Text style={styles.historicoCodigo}>
-                      {item.patrimonio?.codigoPatrimonio || "Geral"}
-                    </Text>
-                  </View>
-                  <Text style={styles.historicoData}>
-                    {formatarData(item.dataMovimentacao || item.createdAt)}
-                  </Text>
-                </View>
+            historico.map((item) => {
+              const badge = obterStatusMovBadge(item.status);
+              const autorNome =
+                item.solicitante?.nome ||
+                item.aprovador?.nome ||
+                item.usuario?.nome ||
+                "—";
+              const dataRef =
+                item.dataMovimentacao ||
+                item.dataResposta ||
+                item.dataSolicitacao ||
+                item.createdAt;
 
-                <View style={styles.rotaBox}>
-                  <View style={styles.rotaLocal}>
-                    <Text style={styles.rotaLabel}>ORIGEM</Text>
-                    <Text style={styles.rotaNome}>
-                      {item.localOrigem?.nome || "—"}
-                    </Text>
-                  </View>
-                  <Ionicons name="arrow-forward" size={16} color="#2563eb" />
-                  <View style={styles.rotaLocal}>
-                    <Text style={styles.rotaLabel}>DESTINO</Text>
-                    <Text style={styles.rotaNome}>
-                      {item.localDestino?.nome || "—"}
-                    </Text>
-                  </View>
-                </View>
-
-                {item.observacao ? (
-                  <Text style={styles.historicoObs}>"{item.observacao}"</Text>
-                ) : null}
-
-                <Text style={styles.historicoAutor}>
-                  Por: <Text style={{ fontWeight: "700", color: "#334155" }}>{item.usuario?.nome || "—"}</Text>
-                </Text>
-              </View>
-            ))
-          )
-        ) : (
-          historicoManutencoes.length === 0 ? (
-            <View style={styles.vazioHistorico}>
-              <Ionicons name="construct-outline" size={36} color="#cbd5e1" />
-              <Text style={styles.vazioHistoricoTexto}>
-                Nenhuma manutenção registrada para este material.
-              </Text>
-            </View>
-          ) : (
-            historicoManutencoes.map((item) => {
-              const badge = obterStatusManutencaoBadge(item.status);
               return (
-                <View key={item.id} style={styles.historicoCard}>
+                <GlassCard
+                  key={item.id}
+                  noPadding
+                  style={styles.historicoCard}
+                  contentStyle={styles.historicoCardInner}
+                >
                   <View style={styles.historicoHeader}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                      <Ionicons name="construct-outline" size={14} color="#d97706" />
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 5,
+                      }}
+                    >
+                      <Ionicons
+                        name="barcode-outline"
+                        size={14}
+                        color={IFPE.green}
+                      />
                       <Text style={styles.historicoCodigo}>
-                        {item.patrimonio?.codigoPatrimonio || "PAT-" + item.patrimonio?.id}
+                        {item.patrimonio?.codigoPatrimonio || "Geral"}
                       </Text>
                     </View>
                     <View
@@ -575,93 +802,218 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                         { backgroundColor: badge.bg, borderColor: badge.borda },
                       ]}
                     >
-                      <Text style={[styles.statusBadgeTexto, { color: badge.cor }]}>
+                      <Text
+                        style={[styles.statusBadgeTexto, { color: badge.cor }]}
+                      >
                         {badge.rotulo}
                       </Text>
                     </View>
                   </View>
 
-                  <Text style={styles.defeitoDescricao}>"{item.descricao}"</Text>
+                  <View style={styles.rotaBox}>
+                    <View style={styles.rotaLocal}>
+                      <Text style={styles.rotaLabel}>ORIGEM</Text>
+                      <Text style={styles.rotaNome}>
+                        {item.localOrigem?.nome || "—"}
+                      </Text>
+                    </View>
+                    <View style={styles.rotaArrowBadge}>
+                      <Ionicons
+                        name="arrow-forward"
+                        size={14}
+                        color={IFPE.green}
+                      />
+                    </View>
+                    <View style={styles.rotaLocal}>
+                      <Text style={styles.rotaLabel}>DESTINO</Text>
+                      <Text style={styles.rotaNome}>
+                        {item.localDestino?.nome || "—"}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {item.observacao ? (
+                    <Text style={styles.historicoObs}>"{item.observacao}"</Text>
+                  ) : null}
 
                   {item.observacaoAdmin ? (
                     <View style={styles.obsAdminCard}>
                       <Text style={styles.obsAdminLabel}>Parecer ADM:</Text>
-                      <Text style={styles.obsAdminTexto}>{item.observacaoAdmin}</Text>
+                      <Text style={styles.obsAdminTexto}>
+                        {item.observacaoAdmin}
+                      </Text>
                     </View>
                   ) : null}
 
-                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
                     <Text style={styles.historicoAutor}>
-                      Solicitante: <Text style={{ fontWeight: "700", color: "#334155" }}>{item.solicitante?.nome || "—"}</Text>
+                      Solicitante:{" "}
+                      <Text style={{ fontWeight: "700", color: IFPE.ink }}>
+                        {autorNome}
+                      </Text>
                     </Text>
                     <Text style={styles.historicoData}>
-                      {formatarData(item.dataSolicitacao)}
+                      {formatarDataHora(dataRef)}
                     </Text>
                   </View>
-                </View>
+                </GlassCard>
               );
             })
           )
+        ) : historicoManutencoes.length === 0 ? (
+          <GlassCard style={styles.vazioCard}>
+            <Ionicons
+              name="construct-outline"
+              size={34}
+              color={IFPE.inkSubtle}
+            />
+            <Text style={styles.vazioHistoricoTexto}>
+              Nenhuma manutenção registrada para este material.
+            </Text>
+          </GlassCard>
+        ) : (
+          historicoManutencoes.map((item) => {
+            const badge = obterStatusManutencaoBadge(item.status);
+            return (
+              <GlassCard
+                key={item.id}
+                noPadding
+                style={styles.historicoCard}
+                contentStyle={styles.historicoCardInner}
+              >
+                <View style={styles.historicoHeader}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                    }}
+                  >
+                    <Ionicons
+                      name="construct-outline"
+                      size={14}
+                      color={IFPE.amber}
+                    />
+                    <Text style={styles.historicoCodigo}>
+                      {item.patrimonio?.codigoPatrimonio ||
+                        "PAT-" + item.patrimonio?.id}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      { backgroundColor: badge.bg, borderColor: badge.borda },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.statusBadgeTexto, { color: badge.cor }]}
+                    >
+                      {badge.rotulo}
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={styles.defeitoDescricao}>"{item.descricao}"</Text>
+
+                {item.observacaoAdmin ? (
+                  <View style={styles.obsAdminCard}>
+                    <Text style={styles.obsAdminLabel}>Parecer ADM:</Text>
+                    <Text style={styles.obsAdminTexto}>
+                      {item.observacaoAdmin}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <Text style={styles.historicoAutor}>
+                    Solicitante:{" "}
+                    <Text style={{ fontWeight: "700", color: IFPE.ink }}>
+                      {item.solicitante?.nome || "—"}
+                    </Text>
+                  </Text>
+                  <Text style={styles.historicoData}>
+                    {formatarDataHora(item.dataSolicitacao)}
+                  </Text>
+                </View>
+              </GlassCard>
+            );
+          })
         )}
       </ScrollView>
 
-      {/* Barra Inferior Flutuante de Transferência em Lote */}
       {patrimoniosSelecionados.length > 0 && (
         <View style={styles.barraLoteFlutuante}>
-          <TouchableOpacity
-            style={styles.btnLoteConfirmar}
+          <GlassButton
+            title={`Transferir Selecionados (${patrimoniosSelecionados.length})`}
+            iconLeft="swap-horizontal"
             onPress={() =>
               navigation.navigate("Movimentacao", {
                 material: materialAtual,
                 patrimonios: patrimoniosSelecionados,
               })
             }
-          >
-            <Ionicons name="swap-horizontal" size={18} color="#ffffff" />
-            <Text style={styles.btnLoteTexto}>
-              Transferir Selecionados ({patrimoniosSelecionados.length})
-            </Text>
-          </TouchableOpacity>
+          />
         </View>
       )}
 
-      {/* Modal Visualizador do QR Code */}
+      {/* Modal Etiqueta Patrimonial Oficial IFPE */}
       <Modal
         visible={modalQrCode.visivel}
         transparent
         animationType="fade"
-        onRequestClose={() => setModalQrCode((prev) => ({ ...prev, visivel: false }))}
+        onRequestClose={() =>
+          setModalQrCode((prev) => ({ ...prev, visivel: false }))
+        }
       >
         <View style={styles.modalQrOverlay}>
-          <View style={styles.modalQrCard}>
+          <GlassCard variant="strong" style={styles.modalQrCard}>
             <View style={styles.modalQrHeader}>
-              <View style={styles.modalQrIconBox}>
-                <Ionicons name="qr-code" size={20} color="#2563eb" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalQrTitulo}>Etiqueta de Patrimônio</Text>
-                <Text style={styles.modalQrSub} numberOfLines={1}>{materialAtual?.nome}</Text>
-              </View>
+              <IfpeLogo
+                variant="horizontal"
+                moduleSize={5.5}
+                subtitle="Etiqueta Patrimonial"
+              />
               <TouchableOpacity
-                onPress={() => setModalQrCode((prev) => ({ ...prev, visivel: false }))}
+                onPress={() =>
+                  setModalQrCode((prev) => ({ ...prev, visivel: false }))
+                }
                 style={styles.modalQrCloseBtn}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Ionicons name="close" size={20} color="#64748b" />
+                <Ionicons name="close" size={20} color={IFPE.inkMuted} />
               </TouchableOpacity>
             </View>
+
+            <Text style={styles.modalQrSub} numberOfLines={2}>
+              {materialAtual?.nome}
+            </Text>
 
             {modalQrCode.patrimonio && (
               <>
                 <View style={styles.modalQrCodeBox}>
                   <Image
-                    source={{
-                      uri: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(
-                        modalQrCode.patrimonio.codigoPatrimonio
-                      )}`,
-                    }}
+                    source={{ uri: qrImageUri }}
                     style={styles.modalQrImage}
                     resizeMode="contain"
+                    onError={() => {
+                      if (!modalQrCode.usarFallbackExterno) {
+                        setModalQrCode((prev) => ({
+                          ...prev,
+                          usarFallbackExterno: true,
+                        }));
+                      }
+                    }}
                   />
                 </View>
 
@@ -670,62 +1022,72 @@ export default function DetalhesMaterialScreen({ route, navigation }) {
                     {modalQrCode.patrimonio.codigoPatrimonio}
                   </Text>
                   <View style={styles.modalQrLocalPill}>
-                    <Ionicons name="location-outline" size={13} color="#475569" style={{ marginRight: 4 }} />
+                    <Ionicons
+                      name="location-outline"
+                      size={13}
+                      color={IFPE.green}
+                      style={{ marginRight: 4 }}
+                    />
                     <Text style={styles.modalQrLocalText}>
-                      {modalQrCode.patrimonio.local?.nome || materialAtual?.local?.nome || "Não definido"}
+                      {modalQrCode.patrimonio.local?.nome ||
+                        materialAtual?.local?.nome ||
+                        "Não definido"}
                     </Text>
                   </View>
                 </View>
 
                 <Text style={styles.modalQrDica}>
-                  Aponte a câmera do leitor de qualquer celular para identificar este bem automaticamente.
+                  Aponte a câmera do leitor do app IFPE Patrimônio para
+                  identificar ou auditar este bem automaticamente.
                 </Text>
 
                 {usuario?.role === "ROLE_ADM" && (
-                  <TouchableOpacity
-                    style={[styles.btnRegenerarModal, modalQrCode.loading && { opacity: 0.6 }]}
+                  <GlassButton
+                    variant="glass"
+                    title="Regenerar Imagem no Servidor"
+                    iconLeft="refresh"
+                    loading={modalQrCode.loading}
                     onPress={handleRegenerarNoModal}
-                    disabled={modalQrCode.loading}
-                    activeOpacity={0.8}
-                  >
-                    {modalQrCode.loading ? (
-                      <ActivityIndicator size="small" color="#2563eb" />
-                    ) : (
-                      <>
-                        <Ionicons name="refresh" size={16} color="#2563eb" style={{ marginRight: 6 }} />
-                        <Text style={styles.btnRegenerarModalTexto}>Regenerar Imagem no Servidor</Text>
-                      </>
-                    )}
-                  </TouchableOpacity>
+                    style={{ width: "100%", height: 46, marginBottom: 10 }}
+                    textStyle={{ fontSize: 13.5 }}
+                  />
                 )}
               </>
             )}
 
-            <TouchableOpacity
-              style={styles.btnModalQrFechar}
-              onPress={() => setModalQrCode((prev) => ({ ...prev, visivel: false }))}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.btnModalQrFecharTexto}>Concluído</Text>
-            </TouchableOpacity>
-          </View>
+            <GlassButton
+              title="Concluído"
+              iconLeft="checkmark"
+              onPress={() =>
+                setModalQrCode((prev) => ({ ...prev, visivel: false }))
+              }
+              style={{ width: "100%", height: 48 }}
+            />
+          </GlassCard>
         </View>
       </Modal>
-    </View>
+    </LiquidBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f8fafc" },
-  centerContainer: { flex: 1, justifyContent: "center", alignItems: "center", gap: 12 },
-  erroTitulo: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
-  btnVoltar: { backgroundColor: "#2563eb", paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 },
-  btnVoltarTexto: { color: "#ffffff", fontWeight: "700" },
-  content: { paddingBottom: 60 },
+  centerContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  erroTitulo: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: IFPE.black,
+    textAlign: "center",
+  },
+  content: { paddingBottom: 160 },
   heroContainer: {
     width: "100%",
     height: 230,
-    backgroundColor: "#e2e8f0",
+    backgroundColor: IFPE.canvasLightAlt,
   },
   heroImagem: { width: "100%", height: "100%" },
   heroPlaceholder: {
@@ -733,393 +1095,416 @@ const styles = StyleSheet.create({
     height: "100%",
     justifyContent: "center",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
   },
-  heroPlaceholderTexto: { color: "#94a3b8", fontSize: 13 },
+  heroPlaceholderIcon: {
+    width: 82,
+    height: 82,
+    borderRadius: 26,
+    backgroundColor: "rgba(255, 255, 255, 0.8)",
+    borderWidth: 1.5,
+    borderColor: IFPE.greenBorder,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  heroPlaceholderTexto: {
+    color: IFPE.inkMuted,
+    fontSize: 13,
+    fontWeight: "600",
+  },
   mainInfoCard: {
-    backgroundColor: "#ffffff",
     marginHorizontal: 16,
     marginTop: -28,
-    borderRadius: 20,
-    padding: 18,
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    elevation: 3,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
   },
   pillRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 },
   categoriaPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#eff6ff",
+    backgroundColor: IFPE.greenSoft,
+    borderWidth: 1,
+    borderColor: IFPE.greenBorder,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 14,
   },
-  categoriaPillTexto: { fontSize: 11, fontWeight: "700", color: "#2563eb" },
+  categoriaPillTexto: { fontSize: 11, fontWeight: "800", color: IFPE.green },
   localPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "rgba(15, 23, 17, 0.06)",
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 14,
   },
-  localPillTexto: { fontSize: 11, fontWeight: "600", color: "#475569" },
+  localPillTexto: { fontSize: 11, fontWeight: "700", color: IFPE.inkMuted },
   tituloNome: {
     fontSize: 21,
-    fontWeight: "bold",
-    color: "#0f172a",
+    fontWeight: "900",
+    color: IFPE.black,
     lineHeight: 28,
     marginBottom: 6,
   },
-  descricaoTexto: { fontSize: 13, color: "#64748b", lineHeight: 19, marginBottom: 10 },
-  precoTexto: { fontSize: 18, fontWeight: "800", color: "#059669", marginBottom: 14 },
+  descricaoTexto: {
+    fontSize: 13.5,
+    color: IFPE.inkMuted,
+    lineHeight: 19,
+    marginBottom: 10,
+  },
+  precoBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    backgroundColor: IFPE.greenSoft,
+    borderWidth: 1,
+    borderColor: IFPE.greenBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  precoTexto: {
+    fontSize: 16.5,
+    fontWeight: "900",
+    color: IFPE.green,
+  },
   metricasGrid: {
     flexDirection: "row",
     gap: 8,
     borderTopWidth: 1,
-    borderTopColor: "#f1f5f9",
+    borderTopColor: IFPE.borderNeutral,
     paddingTop: 14,
   },
   metricaBox: {
     flex: 1,
-    backgroundColor: "#f8fafc",
-    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.72)",
+    borderRadius: 14,
     paddingVertical: 10,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: IFPE.borderNeutral,
   },
-  metricaNumero: { fontSize: 17, fontWeight: "800", color: "#0f172a" },
-  metricaRotulo: { fontSize: 11, color: "#64748b", fontWeight: "600", marginTop: 2 },
-  secaoPatrimonios: { marginHorizontal: 16, marginTop: 20, gap: 10 },
-  secaoHeader: { marginBottom: 4 },
-  secaoTitulo: { fontSize: 14, fontWeight: "700", color: "#334155", textTransform: "uppercase", letterSpacing: 0.5 },
-  secaoSub: { fontSize: 12, color: "#94a3b8", marginTop: 2 },
+  metricaNumero: { fontSize: 17, fontWeight: "900", color: IFPE.black },
+  metricaRotulo: {
+    fontSize: 11,
+    color: IFPE.inkMuted,
+    fontWeight: "600",
+    marginTop: 2,
+  },
+  secaoPatrimonios: { marginTop: 20, marginHorizontal: 16 },
+  secaoHeader: { marginBottom: 10 },
+  secaoTitulo: { fontSize: 16, fontWeight: "900", color: IFPE.black },
+  secaoSub: { fontSize: 12, color: IFPE.inkMuted, marginTop: 2 },
   patrimonioCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
+    marginBottom: 10,
+    borderRadius: 20,
+  },
+  patrimonioCardInner: {
     padding: 14,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
-    gap: 12,
   },
   patrimonioCardSelecionado: {
-    borderColor: "#2563eb",
-    backgroundColor: "#f8faff",
+    borderColor: IFPE.green,
   },
   patrimonioCardTop: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  patrimonioLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
-  codigoPatrimonio: { fontSize: 15, fontWeight: "700", color: "#0f172a" },
-  localPatrimonio: { fontSize: 12, color: "#64748b" },
+  patrimonioLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+  },
+  codigoPatrimonio: { fontSize: 14.5, fontWeight: "800", color: IFPE.black },
+  localPatrimonio: { fontSize: 12, color: IFPE.inkMuted },
   statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
     borderWidth: 1,
   },
-  statusBadgeTexto: { fontSize: 11, fontWeight: "700" },
+  statusBadgeTexto: { fontSize: 11, fontWeight: "800" },
   patrimonioAcoesRow: {
     flexDirection: "row",
-    justifyContent: "flex-end",
-    alignItems: "center",
     gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: "#f1f5f9",
+    marginTop: 12,
     paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: IFPE.borderNeutral,
   },
   btnAcaoPill: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "#eff6ff",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-  },
-  btnAcaoPillTexto: { color: "#2563eb", fontSize: 12, fontWeight: "700" },
-  btnAcaoManutencao: {
-    backgroundColor: "#fffbeb",
-    borderColor: "#fde68a",
-  },
-  btnQrCodePill: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#f1f5f9",
     justifyContent: "center",
-    alignItems: "center",
+    gap: 5,
+    backgroundColor: IFPE.greenSoft,
     borderWidth: 1,
-    borderColor: "#e2e8f0",
+    borderColor: IFPE.greenBorder,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  btnAcaoManutencao: {
+    backgroundColor: IFPE.amberSoft,
+    borderColor: IFPE.amberBorder,
+  },
+  btnAcaoPillTexto: { fontSize: 12.5, fontWeight: "800", color: IFPE.green },
+  btnQrCodePill: {
+    width: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.85)",
+    borderWidth: 1,
+    borderColor: IFPE.greenBorder,
+    borderRadius: 12,
   },
   adminAcoesContainer: {
     flexDirection: "row",
+    gap: 8,
     marginHorizontal: 16,
-    marginTop: 18,
-    gap: 10,
+    marginTop: 16,
   },
   btnEditarMaterial: {
     flex: 1,
     flexDirection: "row",
-    backgroundColor: "#eff6ff",
-    paddingVertical: 12,
-    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
+    gap: 5,
+    backgroundColor: "rgba(255, 255, 255, 0.84)",
+    borderWidth: 1.5,
+    borderColor: IFPE.greenBorder,
+    paddingVertical: 12,
+    borderRadius: 16,
+    ...GLASS_SHADOW,
   },
-  btnEditarMaterialTexto: { color: "#2563eb", fontWeight: "700", fontSize: 14 },
+  btnEditarMaterialTexto: {
+    color: IFPE.green,
+    fontWeight: "800",
+    fontSize: 13.5,
+  },
+  btnAuditoriaMaterial: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    backgroundColor: "rgba(255, 255, 255, 0.84)",
+    borderWidth: 1.5,
+    borderColor: "rgba(0, 0, 0, 0.16)",
+    paddingVertical: 12,
+    borderRadius: 16,
+    ...GLASS_SHADOW,
+  },
+  btnAuditoriaMaterialTexto: {
+    color: IFPE.black,
+    fontWeight: "800",
+    fontSize: 13.5,
+  },
   btnExcluirMaterial: {
     flex: 1,
     flexDirection: "row",
-    backgroundColor: "#fef2f2",
-    paddingVertical: 12,
-    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderColor: "#fecaca",
+    gap: 5,
+    backgroundColor: IFPE.redSoft,
+    borderWidth: 1.5,
+    borderColor: IFPE.redBorder,
+    paddingVertical: 12,
+    borderRadius: 16,
   },
-  btnExcluirMaterialTexto: { color: "#dc2626", fontWeight: "700", fontSize: 14 },
+  btnExcluirMaterialTexto: {
+    color: IFPE.red,
+    fontWeight: "800",
+    fontSize: 13.5,
+  },
   historicoTabsContainer: {
     flexDirection: "row",
-    backgroundColor: "#ffffff",
     marginHorizontal: 16,
     marginTop: 22,
     marginBottom: 12,
-    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.65)",
+    borderWidth: 1.5,
+    borderColor: IFPE.glassRimLight,
+    borderRadius: 16,
     padding: 4,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
+    gap: 4,
+    ...GLASS_SHADOW,
   },
   historicoTabBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 9,
-    borderRadius: 9,
     gap: 6,
+    paddingVertical: 9,
+    borderRadius: 12,
   },
-  historicoTabBtnAtivo: { backgroundColor: "#eff6ff" },
-  historicoTabTexto: { fontSize: 13, fontWeight: "600", color: "#64748b" },
-  historicoTabTextoAtivo: { color: "#2563eb", fontWeight: "700" },
-  vazioHistorico: { alignItems: "center", padding: 28, gap: 8 },
-  vazioHistoricoTexto: { color: "#94a3b8", fontSize: 13, textAlign: "center" },
+  historicoTabBtnAtivo: {
+    backgroundColor: IFPE.white,
+    borderWidth: 1,
+    borderColor: IFPE.greenBorder,
+  },
+  historicoTabTexto: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: IFPE.inkMuted,
+  },
+  historicoTabTextoAtivo: { color: IFPE.green, fontWeight: "800" },
+  vazioCard: {
+    marginHorizontal: 16,
+    alignItems: "center",
+    gap: 8,
+  },
+  vazioHistoricoTexto: {
+    fontSize: 13,
+    color: IFPE.inkMuted,
+    textAlign: "center",
+  },
   historicoCard: {
-    backgroundColor: "#ffffff",
     marginHorizontal: 16,
     marginBottom: 10,
-    borderRadius: 14,
+    borderRadius: 20,
+  },
+  historicoCardInner: {
     padding: 14,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
+    gap: 8,
   },
   historicoHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 8,
   },
-  historicoCodigo: { fontSize: 13, fontWeight: "700", color: "#0f172a" },
-  historicoData: { fontSize: 11, color: "#94a3b8" },
+  historicoCodigo: { fontSize: 13.5, fontWeight: "800", color: IFPE.black },
+  historicoData: { fontSize: 11, color: IFPE.inkSubtle, fontWeight: "600" },
   rotaBox: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#f8fafc",
+    backgroundColor: "rgba(246, 250, 247, 0.9)",
+    borderRadius: 14,
     padding: 10,
-    borderRadius: 10,
-    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: IFPE.greenBorder,
   },
   rotaLocal: { flex: 1, alignItems: "center" },
-  rotaLabel: { fontSize: 10, color: "#94a3b8", fontWeight: "700", letterSpacing: 0.4 },
-  rotaNome: { fontSize: 13, fontWeight: "600", color: "#0f172a", marginTop: 2 },
-  historicoObs: { fontSize: 12, color: "#64748b", fontStyle: "italic", marginBottom: 6 },
-  historicoAutor: { fontSize: 12, color: "#94a3b8" },
-  defeitoDescricao: { fontSize: 13, color: "#334155", fontStyle: "italic", marginBottom: 8 },
-  obsAdminCard: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 8,
-    padding: 8,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-  },
-  obsAdminLabel: { fontSize: 11, fontWeight: "700", color: "#64748b" },
-  obsAdminTexto: { fontSize: 12, color: "#0f172a", marginTop: 2 },
-  barraLoteFlutuante: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: "#ffffff",
-    padding: 16,
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-  },
-  btnLoteConfirmar: {
-    backgroundColor: "#2563eb",
-    paddingVertical: 14,
-    borderRadius: 12,
-    flexDirection: "row",
+  rotaArrowBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: IFPE.greenSoft,
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
   },
-  btnLoteTexto: { color: "#ffffff", fontWeight: "700", fontSize: 15 },
+  rotaLabel: { fontSize: 9.5, color: IFPE.inkSubtle, fontWeight: "800" },
+  rotaNome: {
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: IFPE.ink,
+    marginTop: 2,
+    textAlign: "center",
+  },
+  historicoObs: { fontSize: 12.5, color: IFPE.inkMuted, fontStyle: "italic" },
+  defeitoDescricao: {
+    fontSize: 13,
+    color: "#78350f",
+    fontStyle: "italic",
+    backgroundColor: IFPE.amberSoft,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: IFPE.amberBorder,
+  },
+  obsAdminCard: {
+    backgroundColor: IFPE.greenSoft,
+    borderLeftWidth: 3,
+    borderLeftColor: IFPE.green,
+    padding: 8,
+    borderRadius: 10,
+  },
+  obsAdminLabel: { fontSize: 10.5, fontWeight: "800", color: IFPE.greenDark },
+  obsAdminTexto: { fontSize: 12, color: IFPE.ink, marginTop: 2 },
+  historicoAutor: { fontSize: 12, color: IFPE.inkMuted },
+  barraLoteFlutuante: {
+    position: "absolute",
+    bottom: 86,
+    left: 16,
+    right: 16,
+  },
 
-  // Modal QR Code
+  // Modal Etiqueta QR Code IFPE
   modalQrOverlay: {
     flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.65)",
+    backgroundColor: "rgba(6, 21, 9, 0.70)",
     justifyContent: "center",
     alignItems: "center",
     padding: 20,
   },
   modalQrCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 24,
-    padding: 22,
     width: "100%",
     maxWidth: 360,
-    alignItems: "center",
-    elevation: 10,
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
   },
   modalQrHeader: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     width: "100%",
-    marginBottom: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
-  },
-  modalQrIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: "#eff6ff",
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 10,
-  },
-  modalQrTitulo: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#0f172a",
+    marginBottom: 10,
   },
   modalQrSub: {
-    fontSize: 12,
-    color: "#64748b",
+    fontSize: 14,
+    fontWeight: "800",
+    color: IFPE.black,
+    textAlign: "center",
+    marginBottom: 14,
   },
   modalQrCloseBtn: {
-    padding: 4,
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: "rgba(15, 23, 17, 0.06)",
+    justifyContent: "center",
+    alignItems: "center",
   },
   modalQrCodeBox: {
-    backgroundColor: "#ffffff",
-    padding: 14,
-    borderRadius: 18,
+    backgroundColor: IFPE.white,
+    padding: 16,
+    borderRadius: 20,
     borderWidth: 1.5,
-    borderColor: "#e2e8f0",
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 3,
-    marginBottom: 16,
+    borderColor: IFPE.greenBorder,
+    marginBottom: 14,
+    alignSelf: "center",
   },
-  modalQrImage: {
-    width: 200,
-    height: 200,
-  },
+  modalQrImage: { width: 200, height: 200 },
   modalQrInfoRow: {
     alignItems: "center",
-    marginBottom: 10,
     gap: 6,
+    marginBottom: 10,
   },
   modalQrCodigo: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#0f172a",
-    letterSpacing: 0.5,
+    fontSize: 20,
+    fontWeight: "900",
+    color: IFPE.black,
+    letterSpacing: 1.1,
   },
   modalQrLocalPill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#f1f5f9",
+    backgroundColor: IFPE.greenSoft,
+    borderWidth: 1,
+    borderColor: IFPE.greenBorder,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
   },
-  modalQrLocalText: {
-    fontSize: 12,
-    color: "#475569",
-    fontWeight: "600",
-  },
+  modalQrLocalText: { fontSize: 12, color: IFPE.greenDark, fontWeight: "700" },
   modalQrDica: {
-    fontSize: 11.5,
-    color: "#94a3b8",
+    fontSize: 12,
+    color: IFPE.inkMuted,
     textAlign: "center",
+    lineHeight: 17,
     marginBottom: 16,
-    lineHeight: 16,
-    paddingHorizontal: 8,
-  },
-  btnRegenerarModal: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#eff6ff",
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  btnRegenerarModalTexto: {
-    color: "#2563eb",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  btnModalQrFechar: {
-    width: "100%",
-    backgroundColor: "#0f172a",
-    paddingVertical: 13,
-    borderRadius: 14,
-    alignItems: "center",
-  },
-  btnModalQrFecharTexto: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "700",
   },
 });

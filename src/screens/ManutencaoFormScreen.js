@@ -3,9 +3,7 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
-  ActivityIndicator,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -13,25 +11,43 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import api from "../services/api";
 import Toast from "../components/Toast";
+import LiquidBackdrop from "../components/LiquidBackdrop";
+import GlassCard from "../components/GlassCard";
+import GlassButton from "../components/GlassButton";
+import { IFPE } from "../theme/theme";
+import { validarFormularioManutencao } from "../utils/validators";
+import { isErroDeConexao } from "../services/cacheService";
+import { dispararHapticoSucesso, dispararHapticoErro } from "../utils/haptics";
 
 export default function ManutencaoFormScreen({ route, navigation }) {
   const { material, patrimonio } = route.params || {};
   const [descricao, setDescricao] = useState("");
   const [foco, setFoco] = useState(false);
+  const [errosCampos, setErrosCampos] = useState({});
   const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState({ visivel: false, tipo: "info", mensagem: "" });
+  const [toast, setToast] = useState({
+    visivel: false,
+    tipo: "info",
+    mensagem: "",
+  });
 
   const mostrarToast = (mensagem, tipo = "erro") =>
     setToast({ visivel: true, tipo, mensagem });
 
-  const handleSolicitar = async () => {
-    if (!descricao.trim()) {
-      mostrarToast("Descreva o motivo ou defeito para a manutenção.", "aviso");
-      return;
-    }
+  const validarCampoDescricao = (texto = descricao) => {
+    const res = validarFormularioManutencao({
+      descricao: texto,
+      patrimonioId: patrimonio?.id,
+    });
+    setErrosCampos(res.erros);
+    return res;
+  };
 
-    if (!patrimonio?.id) {
-      mostrarToast("Patrimônio não identificado.", "erro");
+  const handleSolicitar = async () => {
+    const res = validarCampoDescricao();
+    if (!res.valido) {
+      dispararHapticoErro();
+      mostrarToast(res.primeiroErro || "Revise os dados informados.", "aviso");
       return;
     }
 
@@ -42,11 +58,14 @@ export default function ManutencaoFormScreen({ route, navigation }) {
         descricao: descricao.trim(),
       });
 
+      dispararHapticoSucesso();
       mostrarToast("Solicitação de manutenção enviada com sucesso!", "sucesso");
       setTimeout(() => navigation.goBack(), 1500);
     } catch (error) {
-      const msg =
-        error.response?.data?.message || "Erro ao solicitar manutenção.";
+      dispararHapticoErro();
+      const msg = isErroDeConexao(error)
+        ? "Sem conexão com o servidor. Dados validados localmente — tente novamente ao reconectar."
+        : error.response?.data?.message || "Erro ao solicitar manutenção.";
       mostrarToast(msg, "erro");
     } finally {
       setLoading(false);
@@ -54,157 +73,185 @@ export default function ManutencaoFormScreen({ route, navigation }) {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={{ flex: 1, backgroundColor: "#f8fafc" }}
-      enabled={Platform.OS === "ios"}
-    >
-      <Toast
-        visivel={toast.visivel}
-        tipo={toast.tipo}
-        mensagem={toast.mensagem}
-        onFechar={() => setToast((t) => ({ ...t, visivel: false }))}
-      />
-
-      <ScrollView 
-        contentContainerStyle={styles.container}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        bounces={false}
+    <LiquidBackdrop variant="light">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={{ flex: 1 }}
+        enabled={Platform.OS === "ios"}
       >
-        {/* Card do Patrimônio */}
-        <View style={styles.card}>
-          <View style={styles.badgeManutencao}>
-            <Ionicons name="build" size={13} color="#b45309" style={{ marginRight: 5 }} />
-            <Text style={styles.cardTag}>ORDEM DE MANUTENÇÃO</Text>
-          </View>
+        <Toast
+          visivel={toast.visivel}
+          tipo={toast.tipo}
+          mensagem={toast.mensagem}
+          onFechar={() => setToast((t) => ({ ...t, visivel: false }))}
+        />
 
-          <Text style={styles.cardTitulo}>
-            {patrimonio?.material?.nome || material?.nome || "Equipamento"}
-          </Text>
+        <ScrollView
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          {/* Card do Patrimônio */}
+          <GlassCard variant="strong" style={styles.card}>
+            <View style={styles.badgeManutencao}>
+              <Ionicons
+                name="build"
+                size={13}
+                color={IFPE.amber}
+                style={{ marginRight: 5 }}
+              />
+              <Text style={styles.cardTag}>ORDEM DE MANUTENÇÃO</Text>
+            </View>
 
-          <View style={styles.patrimonioPill}>
-            <Ionicons name="barcode-outline" size={12} color="#2563eb" style={{ marginRight: 4 }} />
-            <Text style={styles.patrimonioPillText}>
-              {patrimonio?.codigoPatrimonio || "PAT-" + patrimonio?.id}
+            <Text style={styles.cardTitulo}>
+              {patrimonio?.material?.nome || material?.nome || "Equipamento"}
             </Text>
-          </View>
 
-          <View style={styles.linhaInfo}>
-            <Ionicons name="location-outline" size={14} color="#64748b" />
-            <Text style={styles.infoText}>
-              Local atual:{" "}
-              <Text style={styles.bold}>
-                {patrimonio?.local?.nome || material?.local?.nome || "Não informado"}
+            <View style={styles.patrimonioPill}>
+              <Ionicons
+                name="barcode-outline"
+                size={12}
+                color={IFPE.green}
+                style={{ marginRight: 4 }}
+              />
+              <Text style={styles.patrimonioPillText}>
+                {patrimonio?.codigoPatrimonio || "PAT-" + patrimonio?.id}
               </Text>
-            </Text>
-          </View>
-        </View>
+            </View>
 
-        {/* Formulário */}
-        <View style={styles.formCard}>
-          <Text style={styles.label}>
-            MOTIVO / DESCRIÇÃO DO DEFEITO <Text style={{ color: "#ef4444" }}>*</Text>
-          </Text>
-          
-          <View style={[styles.inputWrapper, foco && styles.inputWrapperFocado]}>
-            <TextInput
-              style={styles.inputMultiline}
-              value={descricao}
-              onChangeText={setDescricao}
-              onFocus={() => setFoco(true)}
-              onBlur={() => setFoco(false)}
-              placeholder="Ex: O equipamento parou de ligar após oscilação de energia na tomada..."
-              placeholderTextColor="#94a3b8"
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-            />
-          </View>
+            <View style={styles.linhaInfo}>
+              <Ionicons
+                name="location-outline"
+                size={14}
+                color={IFPE.inkMuted}
+              />
+              <Text style={styles.infoText}>
+                Local atual:{" "}
+                <Text style={styles.bold}>
+                  {patrimonio?.local?.nome ||
+                    material?.local?.nome ||
+                    "Não informado"}
+                </Text>
+              </Text>
+            </View>
+          </GlassCard>
 
-          <Text style={styles.helperText}>
-            A equipe técnica avaliará o chamado e definirá o encaminhamento para reparo.
-          </Text>
+          {/* Formulário */}
+          <GlassCard variant="light">
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>
+                MOTIVO / DESCRIÇÃO DO DEFEITO{" "}
+                <Text style={{ color: IFPE.red }}>*</Text>
+              </Text>
+              <Text style={styles.charCounter}>{descricao.length}/500</Text>
+            </View>
 
-          <TouchableOpacity
-            style={[styles.btnEnviar, loading && styles.btnDesabilitado]}
-            onPress={handleSolicitar}
-            disabled={loading}
-            activeOpacity={0.85}
-          >
-            {loading ? (
-              <ActivityIndicator color="#ffffff" size="small" />
-            ) : (
-              <View style={styles.btnContent}>
-                <Ionicons name="send" size={17} color="#ffffff" style={{ marginRight: 8 }} />
-                <Text style={styles.btnEnviarTexto}>ENVIAR SOLICITAÇÃO</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                foco && styles.inputWrapperFocado,
+                errosCampos.descricao && styles.inputWrapperErro,
+              ]}
+            >
+              <TextInput
+                style={styles.inputMultiline}
+                value={descricao}
+                onChangeText={(texto) => {
+                  setDescricao(texto);
+                  if (errosCampos.descricao) {
+                    setErrosCampos((prev) => ({
+                      ...prev,
+                      descricao: undefined,
+                    }));
+                  }
+                }}
+                onFocus={() => setFoco(true)}
+                onBlur={() => {
+                  setFoco(false);
+                  if (descricao.trim().length > 0) validarCampoDescricao();
+                }}
+                placeholder="Ex: O equipamento parou de ligar após oscilação de energia na tomada..."
+                placeholderTextColor={IFPE.inkSubtle}
+                multiline
+                maxLength={500}
+                numberOfLines={4}
+                textAlignVertical="top"
+                selectionColor={IFPE.green}
+              />
+            </View>
+
+            {errosCampos.descricao && (
+              <View style={styles.erroRow}>
+                <Ionicons name="alert-circle" size={13} color={IFPE.red} />
+                <Text style={styles.erroTexto}>{errosCampos.descricao}</Text>
               </View>
             )}
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+            <Text style={styles.helperText}>
+              Descreva detalhadamente o problema (mínimo 10 caracteres). A
+              equipe técnica do IFPE avaliará o chamado e definirá o
+              encaminhamento.
+            </Text>
+
+            <GlassButton
+              title="ENVIAR SOLICITAÇÃO"
+              iconLeft="send"
+              loading={loading}
+              onPress={handleSolicitar}
+            />
+          </GlassCard>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </LiquidBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    paddingBottom: 36,
-  },
+  container: { padding: 16, paddingBottom: 108 },
   card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
     marginBottom: 14,
   },
   badgeManutencao: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#fffbeb",
-    paddingHorizontal: 8,
+    backgroundColor: IFPE.amberSoft,
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 9,
     alignSelf: "flex-start",
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: "#fde68a",
+    borderColor: IFPE.amberBorder,
   },
   cardTag: {
     fontSize: 10.5,
-    fontWeight: "800",
-    color: "#b45309",
-    letterSpacing: 0.5,
+    fontWeight: "900",
+    color: IFPE.amber,
+    letterSpacing: 0.6,
   },
   cardTitulo: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#0f172a",
+    fontSize: 18.5,
+    fontWeight: "900",
+    color: IFPE.black,
     marginBottom: 6,
   },
   patrimonioPill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#eff6ff",
+    backgroundColor: IFPE.greenSoft,
     alignSelf: "flex-start",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 3.5,
+    borderRadius: 9,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: "#bfdbfe",
+    borderColor: IFPE.greenBorder,
   },
   patrimonioPillText: {
     fontSize: 11.5,
-    fontWeight: "700",
-    color: "#1e40af",
+    fontWeight: "800",
+    color: IFPE.greenDark,
   },
   linhaInfo: {
     flexDirection: "row",
@@ -212,82 +259,54 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: "#f1f5f9",
+    borderTopColor: IFPE.borderNeutral,
   },
-  infoText: {
-    fontSize: 13,
-    color: "#64748b",
-  },
-  bold: {
-    fontWeight: "700",
-    color: "#0f172a",
-  },
-  formCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    shadowColor: "#0f172a",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+  infoText: { fontSize: 13, color: IFPE.inkMuted },
+  bold: { fontWeight: "800", color: IFPE.black },
+  labelRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8,
   },
   label: {
     fontSize: 11,
-    fontWeight: "700",
-    color: "#475569",
-    marginBottom: 8,
+    fontWeight: "800",
+    color: IFPE.inkMuted,
     letterSpacing: 0.5,
   },
+  charCounter: { fontSize: 11, color: IFPE.inkSubtle, fontWeight: "700" },
   inputWrapper: {
-    backgroundColor: "#f8fafc",
+    backgroundColor: "rgba(255, 255, 255, 0.72)",
     borderWidth: 1.5,
-    borderColor: "#e2e8f0",
+    borderColor: IFPE.glassBorder,
     borderRadius: 14,
     padding: 12,
-    marginBottom: 10,
+    marginBottom: 8,
   },
-  inputWrapperFocado: {
-    borderColor: "#2563eb",
-    backgroundColor: "#ffffff",
+  inputWrapperFocado: { borderColor: IFPE.green, backgroundColor: IFPE.white },
+  inputWrapperErro: {
+    borderColor: IFPE.red,
+    backgroundColor: "rgba(205, 25, 30, 0.06)",
   },
   inputMultiline: {
     fontSize: 14.5,
-    color: "#0f172a",
+    color: IFPE.black,
     minHeight: 110,
     textAlignVertical: "top",
+    paddingVertical: 0,
   },
-  helperText: {
-    fontSize: 12,
-    color: "#94a3b8",
-    marginBottom: 20,
-    lineHeight: 16,
-  },
-  btnEnviar: {
-    backgroundColor: "#2563eb",
-    height: 50,
-    borderRadius: 14,
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#2563eb",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  btnDesabilitado: {
-    opacity: 0.65,
-  },
-  btnContent: {
+  erroRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 5,
+    marginBottom: 8,
   },
-  btnEnviarTexto: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "700",
-    letterSpacing: 0.4,
+  erroTexto: { fontSize: 11.5, color: IFPE.red, fontWeight: "700", flex: 1 },
+  helperText: {
+    fontSize: 12,
+    color: IFPE.inkMuted,
+    marginBottom: 20,
+    lineHeight: 17,
   },
 });
