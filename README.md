@@ -197,10 +197,10 @@ npx expo install --check
 npx expo start -c
 ```
 
-Opcionalmente, crie um arquivo `.env` na raiz para apontar para o endereço desejado da API:
+Por padrão, o aplicativo já aponta para a API de produção publicada no Railway (`https://gestao-materiais-escritorio-backend-production.up.railway.app/api`). Caso queira testar contra um servidor local, crie um arquivo `.env` na raiz:
 
 ```env
-EXPO_PUBLIC_API_URL=http://SEU_IP_OU_DOMINIO:8080/api
+EXPO_PUBLIC_API_URL=http://SEU_IP_LOCAL:8080/api
 ```
 
 ---
@@ -208,12 +208,11 @@ EXPO_PUBLIC_API_URL=http://SEU_IP_OU_DOMINIO:8080/api
 ## Preparação para Deploy
 
 ### Gerar APK Android via EAS Build
-Antes de gerar o build de produção, defina `EXPO_PUBLIC_API_URL` com a URL HTTPS pública da API do backend:
+O arquivo `eas.json` já está configurado com o perfil `preview` para geração direta de `.apk` conectado à API no Railway:
 
 ```bash
 npm install -g eas-cli
 eas login
-eas build:configure
 eas build -p android --profile preview
 ```
 
@@ -223,4 +222,4 @@ eas build -p android --profile preview
 npx expo export --platform web
 ```
 
-Os arquivos estáticos serão gerados na pasta `dist`, prontos para hospedagem em plataformas como Vercel ou Netlify.
+Os arquivos estáticos serão gerados na pasta `dist`, prontos para hospedagem em plataformas como Vercel ou Netlify (observando que o domínio publicado precisa estar liberado na política de CORS do backend).

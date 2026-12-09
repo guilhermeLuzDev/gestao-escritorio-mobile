@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "gestao-materiais-mobile",
+    "name": "IFPE Patrimônio",
     "slug": "gestao-materiais-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,23 +10,40 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#061509"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "br.edu.ifpe.patrimonio"
     },
     "android": {
+      "package": "br.edu.ifpe.patrimonio",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permitir que o IFPE Patrimônio acesse a câmera para ler etiquetas QR Code."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permitir que o IFPE Patrimônio acesse suas fotos para anexar imagens dos materiais."
+        }
+      ]
     ]
   }
 }
