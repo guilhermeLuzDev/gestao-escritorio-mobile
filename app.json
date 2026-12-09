@@ -6,12 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#061509"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "br.edu.ifpe.patrimonio"
@@ -22,7 +16,6 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true,
       "permissions": [
         "android.permission.CAMERA"
       ]
@@ -43,7 +36,8 @@
         {
           "photosPermission": "Permitir que o IFPE Patrimônio acesse suas fotos para anexar imagens dos materiais."
         }
-      ]
+      ],
+      "expo-font"
     ]
   }
 }
